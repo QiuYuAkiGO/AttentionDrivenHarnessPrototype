@@ -1,0 +1,26 @@
+[
+  {
+    "fixture": "lab/group-chat/fixtures/transcripts.json",
+    "author": "Antigravity CLI",
+    "conversationId": "81c43d5d-068c-4e7d-a490-22be012ed8c6",
+    "responseSha256": "12812b5ae6870951c553707901018a222293e2efd596f65fb100d57d293e5b89",
+    "fixtureSha256": "892465b73806fbae76b698c50a6b27c7529ffb927af12517d26faa6064fe4f63",
+    "caseIds": [
+      "book-club-notice-override",
+      "hiking-checklist-with-chitchat",
+      "team-lunch-typing-delay",
+      "budget-summary-incomplete-wait"
+    ]
+  },
+  {
+    "fixture": "lab/group-chat/fixtures/baseline-controls.json",
+    "author": "Antigravity CLI",
+    "conversationId": "8b98ebda-6d0d-4ad9-87a9-9271c402cefd",
+    "responseSha256": "346ac74b1df2ec7d0492e9bbcf0f702bbcffb364503250d0c7c4867c09338ebb",
+    "fixtureSha256": "15e4dd398fccba3e1772e96216fc71329a7278ac5f4d673a0c408c410cb30a7c",
+    "caseIds": [
+      "ctrl-bookclub-single-message",
+      "long-pause-dinner-correction"
+    ]
+  }
+]

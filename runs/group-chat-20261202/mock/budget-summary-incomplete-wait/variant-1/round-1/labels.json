@@ -1,0 +1,53 @@
+{
+  "messages": {
+    "m1": {
+      "atMs": 0,
+      "groupId": "grp-ops-event",
+      "id": "bg-1",
+      "sender": "韩冰",
+      "text": "助理等下帮我把年会采购预算汇总成一段群公告"
+    },
+    "m2": {
+      "atMs": 2100,
+      "groupId": "grp-ops-event",
+      "id": "bg-2",
+      "sender": "韩冰",
+      "text": "目前确定的是场地押金八千、茶歇三千五，还有物料和奖品那两笔我翻下聊天记录发你"
+    },
+    "m3": {
+      "atMs": 10400,
+      "groupId": "grp-ops-event",
+      "id": "bg-3",
+      "sender": "韩冰",
+      "text": "翻到物料是两千二了，不过奖品报价单刚才供应商说要重发一版"
+    },
+    "m4": {
+      "atMs": 12600,
+      "groupId": "grp-ops-event",
+      "id": "bg-4",
+      "sender": "顾言",
+      "text": "那不急，奖品那块金额变动挺大的"
+    },
+    "m5": {
+      "atMs": 14800,
+      "groupId": "grp-ops-event",
+      "id": "bg-5",
+      "sender": "韩冰",
+      "text": "嗯，我等新报价发过来把最终数补齐了，再让助理一起出"
+    }
+  },
+  "checks": [
+    {
+      "op": "groupEpisode",
+      "groupId": "grp-ops-event",
+      "members": [
+        "bg-1",
+        "bg-2",
+        "bg-3",
+        "bg-4",
+        "bg-5"
+      ],
+      "status": "WAIT"
+    }
+  ]
+}

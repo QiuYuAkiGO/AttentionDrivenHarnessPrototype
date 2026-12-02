@@ -1,0 +1,108 @@
+{
+  "baselineSha256": "d0863ff432f416c57a585516f0ff8fa431af5987d879b340bd69d3734ebdf197",
+  "provider": "cloud",
+  "profile": "serial",
+  "rounds": 2,
+  "packs": {
+    "transcripts.json": "892465b73806fbae76b698c50a6b27c7529ffb927af12517d26faa6064fe4f63",
+    "baseline-controls.json": "15e4dd398fccba3e1772e96216fc71329a7278ac5f4d673a0c408c410cb30a7c"
+  },
+  "runs": [
+    {
+      "caseId": "book-club-notice-override",
+      "title": "读书会通知草稿改期与补充",
+      "variant": 1,
+      "round": 1,
+      "path": "book-club-notice-override/variant-1/round-1",
+      "exitCode": 0
+    },
+    {
+      "caseId": "hiking-checklist-with-chitchat",
+      "title": "徒步清单协作补充穿插闲聊",
+      "variant": 1,
+      "round": 1,
+      "path": "hiking-checklist-with-chitchat/variant-1/round-1",
+      "exitCode": 0
+    },
+    {
+      "caseId": "team-lunch-typing-delay",
+      "title": "聚餐征集文案打字迟到关键要求",
+      "variant": 1,
+      "round": 1,
+      "path": "team-lunch-typing-delay/variant-1/round-1",
+      "exitCode": 0
+    },
+    {
+      "caseId": "budget-summary-incomplete-wait",
+      "title": "活动预算汇总未说完暂缓等待",
+      "variant": 1,
+      "round": 1,
+      "path": "budget-summary-incomplete-wait/variant-1/round-1",
+      "exitCode": 0
+    },
+    {
+      "caseId": "ctrl-bookclub-single-message",
+      "title": "读书会通知单条完整需求对照",
+      "variant": 1,
+      "round": 1,
+      "path": "ctrl-bookclub-single-message/variant-1/round-1",
+      "exitCode": 0
+    },
+    {
+      "caseId": "long-pause-dinner-correction",
+      "title": "聚餐通知长停顿更正与追加",
+      "variant": 1,
+      "round": 1,
+      "path": "long-pause-dinner-correction/variant-1/round-1",
+      "exitCode": 0
+    },
+    {
+      "caseId": "book-club-notice-override",
+      "title": "读书会通知草稿改期与补充",
+      "variant": 1,
+      "round": 2,
+      "path": "book-club-notice-override/variant-1/round-2",
+      "exitCode": 0
+    },
+    {
+      "caseId": "hiking-checklist-with-chitchat",
+      "title": "徒步清单协作补充穿插闲聊",
+      "variant": 1,
+      "round": 2,
+      "path": "hiking-checklist-with-chitchat/variant-1/round-2",
+      "exitCode": 0
+    },
+    {
+      "caseId": "team-lunch-typing-delay",
+      "title": "聚餐征集文案打字迟到关键要求",
+      "variant": 1,
+      "round": 2,
+      "path": "team-lunch-typing-delay/variant-1/round-2",
+      "exitCode": 0
+    },
+    {
+      "caseId": "budget-summary-incomplete-wait",
+      "title": "活动预算汇总未说完暂缓等待",
+      "variant": 1,
+      "round": 2,
+      "path": "budget-summary-incomplete-wait/variant-1/round-2",
+      "exitCode": 0
+    },
+    {
+      "caseId": "ctrl-bookclub-single-message",
+      "title": "读书会通知单条完整需求对照",
+      "variant": 1,
+      "round": 2,
+      "path": "ctrl-bookclub-single-message/variant-1/round-2",
+      "exitCode": 0
+    },
+    {
+      "caseId": "long-pause-dinner-correction",
+      "title": "聚餐通知长停顿更正与追加",
+      "variant": 1,
+      "round": 2,
+      "path": "long-pause-dinner-correction/variant-1/round-2",
+      "exitCode": 0
+    }
+  ]
+}

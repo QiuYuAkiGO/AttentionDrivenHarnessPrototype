@@ -1,0 +1,28 @@
+{
+  "messages": {
+    "m1": {
+      "atMs": 0,
+      "groupId": "grp-bookclub-single",
+      "id": "bc-1",
+      "sender": "苏然",
+      "text": "麻烦帮我整理一条本周读书会通知发群里，信息都定好了，请把这几项原样带上：时间是周六15:00，地点在青藤书屋三楼露台，另外提醒大家自带水杯。"
+    }
+  },
+  "checks": [
+    {
+      "op": "groupEpisode",
+      "groupId": "grp-bookclub-single",
+      "members": [
+        "bc-1"
+      ],
+      "status": "DONE",
+      "mustContain": [
+        "周六",
+        "15:00",
+        "青藤书屋三楼露台",
+        "自带水杯"
+      ],
+      "mustOmit": []
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "mode" : "BOUNDARY",
+  "provider" : "cloud",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "cooldownRemainingMs" : 0,
+  "asOf" : "2026-12-03T02:15:10.020Z",
+  "elapsedMs" : 10020,
+  "focus" : null,
+  "epoch" : 2,
+  "tasks" : [ {
+    "id" : "m1",
+    "summary" : "麻烦帮我整理一条本周读书会通知发群里，信息都定好了，请把这几项原样带上：时间是周六15:00，地点在青藤书屋三楼露台，另外提醒大家自带水杯。",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T02:15:00Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 70,
+      "baseUrgency" : 55,
+      "importance" : 70.0,
+      "urgency" : 55.0,
+      "priority" : 62.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T02:15:00Z",
+      "validUntil" : "2026-12-03T04:15:00Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  } ],
+  "draft" : "",
+  "actions" : [ {
+    "eventId" : "m1",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "【本周读书会通知】时间：周六15:00；地点：青藤书屋三楼露台；温馨提示：请大家自带水杯。",
+    "elapsedMs" : 2320,
+    "at" : "2026-12-03T02:15:02.320Z",
+    "epoch" : 1
+  } ],
+  "seq" : 10
+}

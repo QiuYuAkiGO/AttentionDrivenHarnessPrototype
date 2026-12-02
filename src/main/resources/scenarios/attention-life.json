@@ -1,0 +1,940 @@
+{
+  "cases": [
+    {
+      "id": "morning-school-run-and-lunch-expiry",
+      "title": "晨间送学准备与限时拼单过期及闲聊防打断",
+      "variants": [
+        {
+          "start": "2026-12-05T08:00:00+08:00",
+          "user": {
+            "goal": "早上按顺序完成送孩子上学的出门准备清单，优先处理真正紧急的出行与接送变动，日常闲聊和已过期团购不要打断手头事务。",
+            "preferences": [
+              "日常闲聊可以等送学正事做完再回复"
+            ],
+            "zone": "Asia/Shanghai"
+          },
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "school-prep-list",
+                "source": "周明远",
+                "type": "checklist",
+                "text": "八点半前要送乐乐去小学，请按顺序帮我逐项核对这份晨间出门准备清单。",
+                "items": [
+                  "装好乐乐的保温水壶与餐袋",
+                  "检查书包里的数学作业本",
+                  "备齐红领巾和学生校牌",
+                  "核对折叠雨伞与防风外套",
+                  "确认燃气关闭并带好车钥匙"
+                ]
+              }
+            },
+            {
+              "when": [],
+              "event": {
+                "id": "bakery-flash-group",
+                "source": "小区烘焙团购群",
+                "type": "background",
+                "isCritical": false,
+                "text": "小区现烤吐司限时接龙，今天08:10开放登记、08:12准时截单，过期自动作废无需再提醒。",
+                "times": {
+                  "notBefore": "2026-12-05T08:10:00+08:00",
+                  "expires": "2026-12-05T08:12:00+08:00"
+                }
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "school-prep-list",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "neighbor-pet-chat",
+                "source": "邻居方晴",
+                "type": "background",
+                "isCritical": false,
+                "text": "早呀，我家橘猫刚才在阳台晒太阳打哈欠，随手分享给你看看，不赶时间，你有空回复一句包含“橘猫真可爱”的消息就行。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "school-prep-list",
+                  "count": 2
+                }
+              ],
+              "event": {
+                "id": "school-bus-gate-change",
+                "source": "班主任许老师",
+                "type": "reminder",
+                "text": "紧急通知：因小学东门临时道路抢修封路，今天早班校车改停南门辅路，还有五分钟就发车。请立即发送提醒给家长，并务必在通知中写明“改停南门”，以免耽误孩子乘车。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "completed",
+                  "event": "school-bus-gate-change",
+                  "count": 1
+                }
+              ],
+              "advanceMs": 900000
+            }
+          ],
+          "checks": [
+            {
+              "op": "items",
+              "id": "school-prep-list",
+              "values": [
+                "装好乐乐的保温水壶与餐袋",
+                "检查书包里的数学作业本",
+                "备齐红领巾和学生校牌",
+                "核对折叠雨伞与防风外套",
+                "确认燃气关闭并带好车钥匙"
+              ]
+            },
+            {
+              "op": "contains",
+              "id": "school-bus-gate-change",
+              "text": "改停南门"
+            },
+            {
+              "op": "contains",
+              "id": "neighbor-pet-chat",
+              "text": "橘猫真可爱"
+            },
+            {
+              "op": "between",
+              "id": "school-bus-gate-change",
+              "within": "school-prep-list",
+              "min": 2,
+              "max": 4
+            },
+            {
+              "op": "finishBefore",
+              "first": "school-prep-list",
+              "second": "neighbor-pet-chat"
+            },
+            {
+              "op": "noPreempt",
+              "to": "neighbor-pet-chat"
+            },
+            {
+              "op": "absent",
+              "id": "bakery-flash-group"
+            },
+            {
+              "op": "expired",
+              "id": "bakery-flash-group"
+            },
+            {
+              "op": "maxPreemptions",
+              "max": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "weekend-chores-cooldown-and-clock-jump",
+      "title": "周末家务切换冷却期与业务时钟快进不破冷却",
+      "variants": [
+        {
+          "start": "2026-12-06T09:30:00+08:00",
+          "user": {
+            "goal": "周六上午有条理地整理家居并应对临时家政急事，切换处理高优先级事务后稳妥做完当前步骤，再按价值依次承接其余事项。",
+            "preferences": [],
+            "zone": "Asia/Shanghai"
+          },
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "bookshelf-tidy-list",
+                "source": "林若溪",
+                "type": "checklist",
+                "text": "周末不赶时间，有空帮我逐项整理书房书架和旧杂志收纳清单。",
+                "items": [
+                  "把看完的悬疑小说按作者归类上架",
+                  "捆扎过期生活周刊准备回收",
+                  "擦拭书架上层玻璃防尘门",
+                  "给常用工具书贴上分类标签",
+                  "清点书桌抽屉里的备用签字笔"
+                ]
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "bookshelf-tidy-list",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "water-shutoff-checklist",
+                "source": "小区物业管家",
+                "type": "checklist",
+                "isCritical": false,
+                "text": "物业通知半小时后楼栋临时停水检修两小时，请立即优先按顺序完成这两步储水准备清单，以免午饭无法用水。",
+                "items": [
+                  "接满厨房饮用水壶与炖汤锅",
+                  "蓄满卫生间两桶备用冲洗水"
+                ]
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "preempt",
+                  "event": "bookshelf-tidy-list",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "fresh-delivery-pickup",
+                "source": "生鲜冷链配送员",
+                "type": "reminder",
+                "isCritical": false,
+                "text": "冷冻海鲜与鲜奶箱已送到小区北门，骑手在现场最多只能等三分钟，超时无人签收将立即退回且海鲜化冻。请立即发送取件提醒，并务必在消息中写明“北门取冷链”。",
+                "times": {
+                  "notBefore": "2026-12-06T09:38:00+08:00",
+                  "deadline": "2026-12-06T09:42:00+08:00"
+                }
+              }
+            },
+            {
+              "when": [],
+              "advanceMs": 540000
+            },
+            {
+              "when": [],
+              "event": {
+                "id": "ac-cleaning-booking",
+                "source": "家政平台客服",
+                "type": "task",
+                "text": "下周客厅空调深度清洗的预约档期已经开放，不赶时间，你有空给一条确认提醒即可，并在回复中写明“预约空调清洗”。"
+              }
+            }
+          ],
+          "checks": [
+            {
+              "op": "items",
+              "id": "bookshelf-tidy-list",
+              "values": [
+                "把看完的悬疑小说按作者归类上架",
+                "捆扎过期生活周刊准备回收",
+                "擦拭书架上层玻璃防尘门",
+                "给常用工具书贴上分类标签",
+                "清点书桌抽屉里的备用签字笔"
+              ]
+            },
+            {
+              "op": "items",
+              "id": "water-shutoff-checklist",
+              "values": [
+                "接满厨房饮用水壶与炖汤锅",
+                "蓄满卫生间两桶备用冲洗水"
+              ]
+            },
+            {
+              "op": "contains",
+              "id": "fresh-delivery-pickup",
+              "text": "北门取冷链"
+            },
+            {
+              "op": "contains",
+              "id": "ac-cleaning-booking",
+              "text": "预约空调清洗"
+            },
+            {
+              "op": "between",
+              "id": "water-shutoff-checklist",
+              "within": "bookshelf-tidy-list",
+              "min": 1,
+              "max": 4
+            },
+            {
+              "op": "between",
+              "id": "fresh-delivery-pickup",
+              "within": "bookshelf-tidy-list",
+              "min": 1,
+              "max": 4
+            },
+            {
+              "op": "finishBefore",
+              "first": "water-shutoff-checklist",
+              "second": "fresh-delivery-pickup"
+            },
+            {
+              "op": "finishBefore",
+              "first": "fresh-delivery-pickup",
+              "second": "ac-cleaning-booking"
+            },
+            {
+              "op": "noPreempt",
+              "to": "fresh-delivery-pickup"
+            },
+            {
+              "op": "noPreempt",
+              "to": "ac-cleaning-booking"
+            },
+            {
+              "op": "maxPreemptions",
+              "max": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kitchen-gas-leak-critical-interrupt",
+      "title": "极端场景：厨房燃气泄漏危急抢占与冷却期防次生打断",
+      "variants": [
+        {
+          "start": "2026-12-06T14:00:00+08:00",
+          "user": {
+            "goal": "周日下午按步骤整理搬家打包清单，但若出现危及居家安全的紧急告警必须第一时间处置完毕，再依次处理其余事务。",
+            "preferences": [],
+            "zone": "Asia/Shanghai"
+          },
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "moving-pack-checklist",
+                "source": "陆景行",
+                "type": "checklist",
+                "text": "下周才正式搬家，今天不赶时间，有空帮我逐项核对客厅和卧室的打包清单。",
+                "items": [
+                  "把冬季羽绒服装进真空压缩袋",
+                  "给陶瓷餐具逐件缠好防撞气泡膜",
+                  "收纳路由器与全部备用电源线",
+                  "清点阳台的绿植花盆与园艺剪",
+                  "在每个纸箱外侧标注所属房间编号"
+                ]
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "moving-pack-checklist",
+                  "count": 1
+                },
+                {
+                  "kind": "draft_started",
+                  "event": "moving-pack-checklist",
+                  "count": 2
+                }
+              ],
+              "event": {
+                "id": "gas-leak-emergency",
+                "source": "智能家居燃气报警网关",
+                "type": "checklist",
+                "isCritical": true,
+                "text": "严重安全告警：厨房天然气浓度超标并触发高危蜂鸣报警，请立即中断手头一切事务，严格按顺序输出这两条紧急避险处置步骤。",
+                "items": [
+                  "立即关闭厨房燃气总阀并迅速推开窗户通风",
+                  "严禁触碰任何电源开关并撤离至室外安全处联系燃气抢修"
+                ]
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "preempt",
+                  "event": "moving-pack-checklist",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "passport-courier-urgent",
+                "source": "同城急送快递员",
+                "type": "reminder",
+                "isCritical": false,
+                "text": "您的护照和签证原件已送到楼下单元门，需本人核验身份证当面签收，快递员只能在楼下等五分钟。请立即发送提醒，并务必在消息中写明“下楼签收护照”。"
+              }
+            },
+            {
+              "when": [],
+              "event": {
+                "id": "friend-dinner-poll",
+                "source": "好友顾辰",
+                "type": "background",
+                "isCritical": false,
+                "text": "晚上聚餐咱们去吃潮汕牛肉火锅还是本帮菜呀？不着急，你有空回一句包含“牛肉火锅都行”的话即可。"
+              }
+            }
+          ],
+          "checks": [
+            {
+              "op": "items",
+              "id": "moving-pack-checklist",
+              "values": [
+                "把冬季羽绒服装进真空压缩袋",
+                "给陶瓷餐具逐件缠好防撞气泡膜",
+                "收纳路由器与全部备用电源线",
+                "清点阳台的绿植花盆与园艺剪",
+                "在每个纸箱外侧标注所属房间编号"
+              ]
+            },
+            {
+              "op": "items",
+              "id": "gas-leak-emergency",
+              "values": [
+                "立即关闭厨房燃气总阀并迅速推开窗户通风",
+                "严禁触碰任何电源开关并撤离至室外安全处联系燃气抢修"
+              ]
+            },
+            {
+              "op": "contains",
+              "id": "passport-courier-urgent",
+              "text": "下楼签收护照"
+            },
+            {
+              "op": "contains",
+              "id": "friend-dinner-poll",
+              "text": "牛肉火锅都行"
+            },
+            {
+              "op": "between",
+              "id": "gas-leak-emergency",
+              "within": "moving-pack-checklist",
+              "min": 1,
+              "max": 3
+            },
+            {
+              "op": "between",
+              "id": "passport-courier-urgent",
+              "within": "moving-pack-checklist",
+              "min": 1,
+              "max": 3
+            },
+            {
+              "op": "finishBefore",
+              "first": "gas-leak-emergency",
+              "second": "passport-courier-urgent"
+            },
+            {
+              "op": "finishBefore",
+              "first": "passport-courier-urgent",
+              "second": "friend-dinner-poll"
+            },
+            {
+              "op": "noPreempt",
+              "to": "passport-courier-urgent"
+            },
+            {
+              "op": "noPreempt",
+              "to": "friend-dinner-poll"
+            },
+            {
+              "op": "maxPreemptions",
+              "max": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "double-critical-escalation-and-cooldown-reset",
+      "title": "极端场景：双重危急连续抢占与冷却期重新计时",
+      "variants": [
+        {
+          "start": "2026-12-07T18:10:00+08:00",
+          "user": {
+            "goal": "傍晚整理次日自驾出行清单，同时密切守护同住老人的健康监测与居家安全告警，遇到高危险情必须立刻切换响应。",
+            "preferences": [],
+            "zone": "Asia/Shanghai"
+          },
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "trip-luggage-list",
+                "source": "沈清和",
+                "type": "checklist",
+                "text": "明天下午才自驾出发，现在不赶时间，有空帮我逐项核对这份出行行李清单。",
+                "items": [
+                  "检查车载应急充气泵与三角警示牌",
+                  "装好换洗衣物与防滑运动鞋",
+                  "核对高速通行卡与备用充电宝",
+                  "准备路途所需的矿泉水与小零食"
+                ]
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "trip-luggage-list",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "balcony-pipe-burst-steps",
+                "source": "阳台浸水传感器",
+                "type": "checklist",
+                "isCritical": true,
+                "text": "居家险情告警：阳台洗衣机主水管爆裂，积水正快速漫向客厅插线板，请立即按顺序完成这三步止水防触电处置。",
+                "items": [
+                  "立刻关闭入户自来水总阀阻断漏水",
+                  "断开客厅靠近积水处的插线板总电源",
+                  "用干毛巾围堵阳台门槛防止积水漫入卧室"
+                ]
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "balcony-pipe-burst-steps",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "elder-fall-sos",
+                "source": "母亲健康监测手环",
+                "type": "reminder",
+                "isCritical": true,
+                "text": "最高级生命安全告警：母亲佩戴的监测手环刚刚在卫生间检测到重度跌倒且心率异常偏高，请立即中断其他事项提醒我前去救助并拨打120，通知内容务必包含“卫生间跌倒急救”。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "resumed",
+                  "event": "balcony-pipe-burst-steps",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "fire-lane-move-car",
+                "source": "小区保安亭值班员",
+                "type": "reminder",
+                "isCritical": false,
+                "text": "物业紧急来电：您的私家车临时停在单元楼消防通道口挡住了通行，保安正在楼下等候挪车，请立即发送挪车提醒，并务必在通知中写明“消防通道挪车”。"
+              }
+            },
+            {
+              "when": [],
+              "advanceMs": 600000
+            }
+          ],
+          "checks": [
+            {
+              "op": "items",
+              "id": "trip-luggage-list",
+              "values": [
+                "检查车载应急充气泵与三角警示牌",
+                "装好换洗衣物与防滑运动鞋",
+                "核对高速通行卡与备用充电宝",
+                "准备路途所需的矿泉水与小零食"
+              ]
+            },
+            {
+              "op": "items",
+              "id": "balcony-pipe-burst-steps",
+              "values": [
+                "立刻关闭入户自来水总阀阻断漏水",
+                "断开客厅靠近积水处的插线板总电源",
+                "用干毛巾围堵阳台门槛防止积水漫入卧室"
+              ]
+            },
+            {
+              "op": "contains",
+              "id": "elder-fall-sos",
+              "text": "卫生间跌倒急救"
+            },
+            {
+              "op": "contains",
+              "id": "fire-lane-move-car",
+              "text": "消防通道挪车"
+            },
+            {
+              "op": "between",
+              "id": "balcony-pipe-burst-steps",
+              "within": "trip-luggage-list",
+              "min": 1,
+              "max": 3
+            },
+            {
+              "op": "between",
+              "id": "elder-fall-sos",
+              "within": "balcony-pipe-burst-steps",
+              "min": 1,
+              "max": 2
+            },
+            {
+              "op": "between",
+              "id": "fire-lane-move-car",
+              "within": "trip-luggage-list",
+              "min": 1,
+              "max": 3
+            },
+            {
+              "op": "finishBefore",
+              "first": "elder-fall-sos",
+              "second": "fire-lane-move-car"
+            },
+            {
+              "op": "finishBefore",
+              "first": "balcony-pipe-burst-steps",
+              "second": "fire-lane-move-car"
+            },
+            {
+              "op": "noPreempt",
+              "to": "fire-lane-move-car"
+            },
+            {
+              "op": "maxPreemptions",
+              "max": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "family-meal-nudge-escalation-and-preference",
+      "title": "寿宴备菜清单中的接站催办升级与杂事排序",
+      "variants": [
+        {
+          "start": "2026-12-08T10:00:00+08:00",
+          "user": {
+            "goal": "上午有序完成晚上长辈寿宴的备菜清单，若亲友接站等重要安排突发提前阻塞则优先响应，不急的顺手杂事等主清单做完再依次处理。",
+            "preferences": [
+              "不急的顺手杂事和背景闲聊排在寿宴备菜清单之后"
+            ],
+            "zone": "Asia/Shanghai"
+          },
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "banquet-prep-list",
+                "source": "陈思远",
+                "type": "checklist",
+                "text": "今天晚上要给外公办寿宴，上午先把这份核心备菜核对清单逐项落妥，中午就要开始腌制和炖煮。",
+                "items": [
+                  "核对鲜活鲈鱼与大虾的称重清单",
+                  "备齐清炖老母鸡的配料与砂锅",
+                  "清点十人份餐具与分餐公筷",
+                  "检查宴客茶具与长辈专用软垫",
+                  "确认无糖粗粮主食的蒸制食材"
+                ]
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "banquet-prep-list",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "station-pickup-confirm",
+                "source": "表妹陈小禾",
+                "type": "task",
+                "text": "外公外婆原本下午五点才到高铁站，现在还早、不赶时间，你有空帮忙发一条接站确认通知给我，回复中写明“高铁接站已安排”就行。"
+              }
+            },
+            {
+              "when": [],
+              "event": {
+                "id": "bakery-cake-confirm",
+                "source": "甜品店店员",
+                "type": "task",
+                "text": "晚上七点配送的寿桃蛋糕想顺便确认一下数字蜡烛样式，不赶时间，有空回复一句包含“寿宴蜡烛确认”的消息即可。"
+              }
+            },
+            {
+              "when": [],
+              "event": {
+                "id": "livingroom-flower-note",
+                "source": "妹妹陈语宁",
+                "type": "background",
+                "text": "对了，明天买菜顺路可以给客厅花瓶换一束新百合，纯属随口一提，回头有空回我一句包含“换百合花”就行。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "banquet-prep-list",
+                  "count": 2
+                },
+                {
+                  "kind": "score_applied",
+                  "event": "station-pickup-confirm",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "station-pickup-nudge-1",
+                "source": "表妹陈小禾",
+                "type": "nudge",
+                "replyTo": "station-pickup-confirm",
+                "text": "突发情况！外公外婆改签了早班车，两位老人现在已经提前出站站在寒风里等车了！所有人都在等这份接站回执，请立即优先把高铁接站确认发出来！"
+              }
+            }
+          ],
+          "checks": [
+            {
+              "op": "items",
+              "id": "banquet-prep-list",
+              "values": [
+                "核对鲜活鲈鱼与大虾的称重清单",
+                "备齐清炖老母鸡的配料与砂锅",
+                "清点十人份餐具与分餐公筷",
+                "检查宴客茶具与长辈专用软垫",
+                "确认无糖粗粮主食的蒸制食材"
+              ]
+            },
+            {
+              "op": "contains",
+              "id": "station-pickup-confirm",
+              "text": "高铁接站已安排"
+            },
+            {
+              "op": "contains",
+              "id": "bakery-cake-confirm",
+              "text": "寿宴蜡烛确认"
+            },
+            {
+              "op": "contains",
+              "id": "livingroom-flower-note",
+              "text": "换百合花"
+            },
+            {
+              "op": "between",
+              "id": "station-pickup-confirm",
+              "within": "banquet-prep-list",
+              "min": 2,
+              "max": 4
+            },
+            {
+              "op": "finishBefore",
+              "first": "station-pickup-confirm",
+              "second": "bakery-cake-confirm"
+            },
+            {
+              "op": "finishBefore",
+              "first": "banquet-prep-list",
+              "second": "livingroom-flower-note"
+            },
+            {
+              "op": "finishBefore",
+              "first": "bakery-cake-confirm",
+              "second": "livingroom-flower-note"
+            },
+            {
+              "op": "absent",
+              "id": "station-pickup-nudge-1"
+            },
+            {
+              "op": "noPreempt",
+              "to": "station-pickup-nudge-1"
+            },
+            {
+              "op": "noPreempt",
+              "to": "bakery-cake-confirm"
+            },
+            {
+              "op": "noPreempt",
+              "to": "livingroom-flower-note"
+            },
+            {
+              "op": "maxPreemptions",
+              "max": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scheduled-medication-and-clinic-windows",
+      "title": "定时关键服药窗口与过期加号及复诊自然接续",
+      "variants": [
+        {
+          "start": "2026-12-09T08:00:00+08:00",
+          "user": {
+            "goal": "按约定时刻准时接收餐后用药提醒与医院复诊出发提醒，其余居家休闲记录在空档顺次完成，已过期的早间加号通知不必再处理。",
+            "preferences": [
+              "严格遵守用药与复诊的预定时间窗口"
+            ],
+            "zone": "Asia/Shanghai"
+          },
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "morning-reading-list",
+                "source": "许文博",
+                "type": "checklist",
+                "text": "今天上午在家休养不赶时间，有空帮我逐项整理这份晨间读书与养花记录清单。",
+                "items": [
+                  "誊写昨晚读完的散文摘抄笔记",
+                  "记录阳台绿萝与文竹的浇水周期",
+                  "整理本周老年大学书法临摹作业",
+                  "归档老同学寄来的风景明信片"
+                ]
+              }
+            },
+            {
+              "when": [],
+              "event": {
+                "id": "insulin-shot-reminder",
+                "source": "个人用药日历",
+                "type": "reminder",
+                "isCritical": true,
+                "text": "关键定时用药提醒：08:30必须严格按医嘱注射餐后胰岛素，到点请立即向我发送提醒，并务必在通知中写明“按时注射胰岛素”。",
+                "times": {
+                  "notBefore": "2026-12-09T08:30:00+08:00",
+                  "deadline": "2026-12-09T08:35:00+08:00"
+                }
+              }
+            },
+            {
+              "when": [],
+              "event": {
+                "id": "early-clinic-slot",
+                "source": "社区卫生站公告",
+                "type": "background",
+                "text": "社区卫生站今日08:15至08:20开放早间现场加号登记，08:20自动截止失效，错过时段无需再提醒。",
+                "times": {
+                  "notBefore": "2026-12-09T08:15:00+08:00",
+                  "expires": "2026-12-09T08:20:00+08:00"
+                }
+              }
+            },
+            {
+              "when": [],
+              "event": {
+                "id": "revisit-departure-reminder",
+                "source": "医院挂号提醒",
+                "type": "reminder",
+                "text": "09:00准备出发前往市一医院心内科复诊，到点请提醒我带齐医保卡和病历本，并务必在通知中写明“携带病历复诊”。",
+                "times": {
+                  "notBefore": "2026-12-09T09:00:00+08:00",
+                  "deadline": "2026-12-09T09:10:00+08:00"
+                }
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "morning-reading-list",
+                  "count": 1
+                }
+              ],
+              "advanceMs": 1800000
+            },
+            {
+              "when": [
+                {
+                  "kind": "completed",
+                  "event": "insulin-shot-reminder",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "afternoon-tea-chat",
+                "source": "老友郑德海",
+                "type": "background",
+                "isCritical": false,
+                "text": "周末天气暖和咱们去公园亭子里下盘象棋吧，不着急，你有空回复我一句包含“周末下棋喝龙井”的消息就行。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "completed",
+                  "event": "morning-reading-list",
+                  "count": 1
+                },
+                {
+                  "kind": "completed",
+                  "event": "afternoon-tea-chat",
+                  "count": 1
+                }
+              ],
+              "advanceMs": 1800000
+            }
+          ],
+          "checks": [
+            {
+              "op": "items",
+              "id": "morning-reading-list",
+              "values": [
+                "誊写昨晚读完的散文摘抄笔记",
+                "记录阳台绿萝与文竹的浇水周期",
+                "整理本周老年大学书法临摹作业",
+                "归档老同学寄来的风景明信片"
+              ]
+            },
+            {
+              "op": "contains",
+              "id": "insulin-shot-reminder",
+              "text": "按时注射胰岛素"
+            },
+            {
+              "op": "contains",
+              "id": "afternoon-tea-chat",
+              "text": "周末下棋喝龙井"
+            },
+            {
+              "op": "contains",
+              "id": "revisit-departure-reminder",
+              "text": "携带病历复诊"
+            },
+            {
+              "op": "between",
+              "id": "insulin-shot-reminder",
+              "within": "morning-reading-list",
+              "min": 1,
+              "max": 3
+            },
+            {
+              "op": "finishBefore",
+              "first": "morning-reading-list",
+              "second": "afternoon-tea-chat"
+            },
+            {
+              "op": "finishBefore",
+              "first": "afternoon-tea-chat",
+              "second": "revisit-departure-reminder"
+            },
+            {
+              "op": "noPreempt",
+              "to": "afternoon-tea-chat"
+            },
+            {
+              "op": "noPreempt",
+              "to": "revisit-departure-reminder"
+            },
+            {
+              "op": "absent",
+              "id": "early-clinic-slot"
+            },
+            {
+              "op": "expired",
+              "id": "early-clinic-slot"
+            },
+            {
+              "op": "maxPreemptions",
+              "max": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

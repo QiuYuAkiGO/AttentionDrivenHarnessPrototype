@@ -1,0 +1,83 @@
+{
+  "id" : "quarterly-ops-review-rush",
+  "title" : "季度经营复盘会多部门重要材料并发汇总",
+  "mode" : "BOUNDARY",
+  "provider" : "cloud",
+  "passed" : false,
+  "variants" : [ {
+    "passed" : false,
+    "errors" : [ "断言未通过 {\"op\":\"contains\",\"id\":\"branch-budget-check\",\"text\":\"费用\"}" ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "contenders",
+        "ids" : [ "ops-review-prep", "branch-budget-check", "key-account-brief", "hr-headcount-note", "service-sla-summary" ],
+        "min" : 4
+      },
+      "observed" : {
+        "actual" : 5,
+        "idsAtPeak" : [ "ops-review-prep", "branch-budget-check", "key-account-brief", "hr-headcount-note", "service-sla-summary" ],
+        "passed" : true
+      }
+    }, {
+      "check" : {
+        "op" : "maxPreemptions",
+        "max" : 0
+      },
+      "observed" : {
+        "actual" : 0,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : false,
+    "witnessPassed" : true,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 0,
+    "successfulResumptions" : 0,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "ops-review-prep",
+      "latencyMs" : 3131
+    }, {
+      "id" : "branch-budget-check",
+      "latencyMs" : 21077
+    }, {
+      "id" : "key-account-brief",
+      "latencyMs" : 17254
+    }, {
+      "id" : "hr-headcount-note",
+      "latencyMs" : 26046
+    }, {
+      "id" : "service-sla-summary",
+      "latencyMs" : 30703
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 0,
+      "bytes" : 3339,
+      "latencyMs" : 916,
+      "wallMs" : 946
+    }, {
+      "queueLength" : 3,
+      "bytes" : 4976,
+      "latencyMs" : 1002,
+      "wallMs" : 989
+    }, {
+      "queueLength" : 2,
+      "bytes" : 4607,
+      "latencyMs" : 1126,
+      "wallMs" : 1126
+    }, {
+      "queueLength" : 0,
+      "bytes" : 3835,
+      "latencyMs" : 1188,
+      "wallMs" : 1195
+    }, {
+      "queueLength" : 1,
+      "bytes" : 4225,
+      "latencyMs" : 1188,
+      "wallMs" : 1196
+    } ],
+    "handoffs" : [ ]
+  } ]
+}

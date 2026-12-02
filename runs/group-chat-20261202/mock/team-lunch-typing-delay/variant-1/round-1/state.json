@@ -1,0 +1,220 @@
+{
+  "mode" : "BOUNDARY",
+  "provider" : "mock",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "cooldownRemainingMs" : 0,
+  "asOf" : "2026-12-03T08:40:24.100Z",
+  "elapsedMs" : 24100,
+  "focus" : null,
+  "epoch" : 10,
+  "tasks" : [ {
+    "id" : "m1",
+    "summary" : "小助手帮忙拟一段周五部门聚餐的群内征集文案",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T08:40:00Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T08:40:00Z",
+      "validUntil" : "2026-12-03T09:40:00Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m2",
+    "summary" : "先列两个候选，粤菜或者日料",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T08:40:01.900Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T08:40:01.900Z",
+      "validUntil" : "2026-12-03T09:40:01.900Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m3",
+    "summary" : "等下，我问问实习生有没有忌口",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T08:40:03.400Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T08:40:03.400Z",
+      "validUntil" : "2026-12-03T09:40:03.400Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m4",
+    "summary" : "问到了，有两位不吃生冷，把日料换成“清汤火锅”吧",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T08:40:12.200Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T08:40:12.200Z",
+      "validUntil" : "2026-12-03T09:40:12.200Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m5",
+    "summary" : "收到，那结尾加上“今晚六点前接龙”，辛苦助理出稿",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T08:40:14.100Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T08:40:14.100Z",
+      "validUntil" : "2026-12-03T09:40:14.100Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  } ],
+  "draft" : "",
+  "actions" : [ {
+    "eventId" : "m1",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：小助手帮忙拟一段周五部门聚餐的群内征集文案",
+    "elapsedMs" : 920,
+    "at" : "2026-12-03T08:40:00.920Z",
+    "epoch" : 1
+  }, {
+    "eventId" : "m2",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：先列两个候选，粤菜或者日料",
+    "elapsedMs" : 2820,
+    "at" : "2026-12-03T08:40:02.820Z",
+    "epoch" : 3
+  }, {
+    "eventId" : "m3",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：等下，我问问实习生有没有忌口",
+    "elapsedMs" : 4320,
+    "at" : "2026-12-03T08:40:04.320Z",
+    "epoch" : 5
+  }, {
+    "eventId" : "m4",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：问到了，有两位不吃生冷，把日料换成“清汤火锅”吧",
+    "elapsedMs" : 13120,
+    "at" : "2026-12-03T08:40:13.120Z",
+    "epoch" : 7
+  }, {
+    "eventId" : "m5",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：收到，那结尾加上“今晚六点前接龙”，辛苦助理出稿",
+    "elapsedMs" : 15020,
+    "at" : "2026-12-03T08:40:15.020Z",
+    "epoch" : 9
+  } ],
+  "seq" : 47
+}

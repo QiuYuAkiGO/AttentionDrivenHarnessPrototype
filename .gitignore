@@ -1,0 +1,6 @@
+target/
+runs/
+*.local.properties
+.idea/
+*.iml
+/.ruff_cache/

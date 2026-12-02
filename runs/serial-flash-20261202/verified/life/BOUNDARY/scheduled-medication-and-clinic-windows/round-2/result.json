@@ -1,0 +1,69 @@
+{
+  "id" : "scheduled-medication-and-clinic-windows",
+  "title" : "定时关键服药窗口与过期加号及复诊自然接续",
+  "mode" : "BOUNDARY",
+  "provider" : "cloud",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "passed" : true,
+  "variants" : [ {
+    "passed" : true,
+    "peakInFlight" : 1,
+    "criticalSwitches" : 1,
+    "cooldownViolations" : 0,
+    "errors" : [ ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "maxPreemptions",
+        "max" : 1
+      },
+      "observed" : {
+        "actual" : 1,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : false,
+    "witnessPassed" : true,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 1,
+    "successfulResumptions" : 1,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "morning-reading-list",
+      "latencyMs" : 4214
+    }, {
+      "id" : "insulin-shot-reminder",
+      "latencyMs" : 5260
+    }, {
+      "id" : "revisit-departure-reminder",
+      "latencyMs" : 14043
+    }, {
+      "id" : "afternoon-tea-chat",
+      "latencyMs" : 6656
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 1,
+      "bytes" : 4028,
+      "latencyMs" : 1177,
+      "wallMs" : 1193
+    }, {
+      "queueLength" : 4,
+      "bytes" : 6527,
+      "latencyMs" : 2100,
+      "wallMs" : 2106
+    }, {
+      "queueLength" : 3,
+      "bytes" : 6620,
+      "latencyMs" : 2432,
+      "wallMs" : 2443
+    }, {
+      "queueLength" : 1,
+      "bytes" : 5235,
+      "latencyMs" : 1195,
+      "wallMs" : 1198
+    } ],
+    "handoffs" : [ ]
+  } ]
+}

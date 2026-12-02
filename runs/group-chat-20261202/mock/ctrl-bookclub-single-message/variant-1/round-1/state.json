@@ -1,0 +1,56 @@
+{
+  "mode" : "BOUNDARY",
+  "provider" : "mock",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "cooldownRemainingMs" : 0,
+  "asOf" : "2026-12-03T02:15:10Z",
+  "elapsedMs" : 10000,
+  "focus" : null,
+  "epoch" : 2,
+  "tasks" : [ {
+    "id" : "m1",
+    "summary" : "麻烦帮我整理一条本周读书会通知发群里，信息都定好了，请把这几项原样带上：时间是周六15:00，地点在青藤书屋三楼露台，另外提醒大家自带水杯。",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T02:15:00Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T02:15:00Z",
+      "validUntil" : "2026-12-03T03:15:00Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  } ],
+  "draft" : "",
+  "actions" : [ {
+    "eventId" : "m1",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：麻烦帮我整理一条本周读书会通知发群里，信息都定好了，请把这几项原样带上：时间是周六15:00，地点在青藤书屋三楼露台，另外提醒大家自带水杯。",
+    "elapsedMs" : 920,
+    "at" : "2026-12-03T02:15:00.920Z",
+    "epoch" : 1
+  } ],
+  "seq" : 10
+}

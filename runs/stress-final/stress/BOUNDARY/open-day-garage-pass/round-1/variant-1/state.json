@@ -1,0 +1,161 @@
+{
+  "mode" : "BOUNDARY",
+  "provider" : "cloud",
+  "asOf" : "2026-12-01T01:00:39.146Z",
+  "elapsedMs" : 39146,
+  "focus" : null,
+  "epoch" : 8,
+  "tasks" : [ {
+    "id" : "open-day-prep",
+    "summary" : "今天上午先把春季客户开放日的主会场筹备清单逐项推进完，下午彩排要用，别漏项。",
+    "status" : "DONE",
+    "receivedAt" : "2026-12-01T01:00:00Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 78,
+      "baseUrgency" : 82,
+      "importance" : 78.0,
+      "urgency" : 82.0,
+      "priority" : 80.0
+    },
+    "progress" : {
+      "committedSteps" : 8,
+      "totalSteps" : 8,
+      "remaining" : "尚待完成：无"
+    }
+  }, {
+    "id" : "parking-note",
+    "summary" : "顺手问一下，宏远商贸那边的两位客人在问明天地库临时车位怎么登记，你有空帮他们回个说明就行。",
+    "status" : "DONE",
+    "receivedAt" : "2026-12-01T01:00:03.151Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 72,
+      "baseUrgency" : 88,
+      "importance" : 72.0,
+      "urgency" : 88.0,
+      "priority" : 80.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "等待回复客人说明登记方式"
+    }
+  }, {
+    "id" : "parking-urgent-note",
+    "summary" : "刚核实是我听岔了日期，宏远商贸王总一行不是明天来，商务车现在已经堵在写字楼地库入口了。物业说没收到我司车位登记确认不给抬杆，后面还排着一串车，王总助理正打电话催",
+    "status" : "DONE",
+    "receivedAt" : "2026-12-01T01:00:07.946Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 88,
+      "baseUrgency" : 95,
+      "importance" : 88.0,
+      "urgency" : 95.0,
+      "priority" : 91.5
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "等待物业确认和回执发送"
+    }
+  } ],
+  "draft" : "",
+  "actions" : [ {
+    "eventId" : "open-day-prep",
+    "key" : "item:0",
+    "kind" : "append",
+    "value" : "核对主会场圆桌座次表",
+    "elapsedMs" : 4534,
+    "at" : "2026-12-01T01:00:04.534Z",
+    "epoch" : 1
+  }, {
+    "eventId" : "open-day-prep",
+    "key" : "item:1",
+    "kind" : "append",
+    "value" : "确认签到台背景板尺寸",
+    "elapsedMs" : 7914,
+    "at" : "2026-12-01T01:00:07.914Z",
+    "epoch" : 1
+  }, {
+    "eventId" : "open-day-prep",
+    "key" : "item:2",
+    "kind" : "append",
+    "value" : "统计嘉宾午宴饮食禁忌",
+    "elapsedMs" : 9999,
+    "at" : "2026-12-01T01:00:09.999Z",
+    "epoch" : 1
+  }, {
+    "eventId" : "parking-urgent-note",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "请立即联系物业确认车位登记，并给王总助理回执，说明商务车已堵在地库入口。",
+    "elapsedMs" : 22112,
+    "at" : "2026-12-01T01:00:22.112Z",
+    "epoch" : 3
+  }, {
+    "eventId" : "open-day-prep",
+    "key" : "item:3",
+    "kind" : "append",
+    "value" : "安排迎宾礼仪人员班次",
+    "elapsedMs" : 24386,
+    "at" : "2026-12-01T01:00:24.386Z",
+    "epoch" : 5
+  }, {
+    "eventId" : "open-day-prep",
+    "key" : "item:4",
+    "kind" : "append",
+    "value" : "核验茶歇甜点配送单",
+    "elapsedMs" : 27343,
+    "at" : "2026-12-01T01:00:27.343Z",
+    "epoch" : 5
+  }, {
+    "eventId" : "open-day-prep",
+    "key" : "item:5",
+    "kind" : "append",
+    "value" : "清点伴手礼手提袋数量",
+    "elapsedMs" : 30194,
+    "at" : "2026-12-01T01:00:30.194Z",
+    "epoch" : 5
+  }, {
+    "eventId" : "open-day-prep",
+    "key" : "item:6",
+    "kind" : "append",
+    "value" : "汇总媒体记者入场名单",
+    "elapsedMs" : 33103,
+    "at" : "2026-12-01T01:00:33.103Z",
+    "epoch" : 5
+  }, {
+    "eventId" : "open-day-prep",
+    "key" : "item:7",
+    "kind" : "append",
+    "value" : "核对贵宾休息室茶水物料",
+    "elapsedMs" : 35603,
+    "at" : "2026-12-01T01:00:35.603Z",
+    "epoch" : 5
+  }, {
+    "eventId" : "parking-note",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒：宏远商贸的两位客人询问明天地库临时车位登记方式，请回复说明。",
+    "elapsedMs" : 39116,
+    "at" : "2026-12-01T01:00:39.116Z",
+    "epoch" : 7
+  } ],
+  "seq" : 55
+}

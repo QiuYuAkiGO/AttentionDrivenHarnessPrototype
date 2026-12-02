@@ -1,0 +1,64 @@
+{
+  "id" : "double-critical-escalation-and-cooldown-reset",
+  "title" : "极端场景：双重危急连续抢占与冷却期重新计时",
+  "mode" : "BOUNDARY",
+  "provider" : "cloud",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "passed" : true,
+  "variants" : [ {
+    "passed" : true,
+    "peakInFlight" : 1,
+    "criticalSwitches" : 2,
+    "cooldownViolations" : 0,
+    "errors" : [ ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "maxPreemptions",
+        "max" : 2
+      },
+      "observed" : {
+        "actual" : 2,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : false,
+    "witnessPassed" : true,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 2,
+    "successfulResumptions" : 2,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "trip-luggage-list",
+      "latencyMs" : 1912
+    }, {
+      "id" : "balcony-pipe-burst-steps",
+      "latencyMs" : 1299
+    }, {
+      "id" : "elder-fall-sos",
+      "latencyMs" : 1086
+    }, {
+      "id" : "fire-lane-move-car",
+      "latencyMs" : 4866
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 1,
+      "bytes" : 3879,
+      "latencyMs" : 888,
+      "wallMs" : 908
+    }, {
+      "queueLength" : 2,
+      "bytes" : 5506,
+      "latencyMs" : 1244,
+      "wallMs" : 1246
+    }, {
+      "queueLength" : 3,
+      "bytes" : 6935,
+      "latencyMs" : 1635,
+      "wallMs" : 1635
+    } ],
+    "handoffs" : [ ]
+  } ]
+}

@@ -1,0 +1,302 @@
+{
+  "mode" : "BOUNDARY",
+  "provider" : "mock",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "cooldownRemainingMs" : 0,
+  "asOf" : "2026-12-03T06:20:21.200Z",
+  "elapsedMs" : 21200,
+  "focus" : null,
+  "epoch" : 14,
+  "tasks" : [ {
+    "id" : "m1",
+    "summary" : "助理在吗，帮我们整理一版周日西山徒步的随身物品清单",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T06:20:00Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T06:20:00Z",
+      "validUntil" : "2026-12-03T07:20:00Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m2",
+    "summary" : "哈哈你们昨晚看球了吗，最后那个绝杀太离谱了",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T06:20:01.800Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T06:20:01.800Z",
+      "validUntil" : "2026-12-03T07:20:01.800Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m3",
+    "summary" : "我补充一下，必带项目里要写清“防滑徒步鞋”和“两升饮用水”",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T06:20:03.600Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T06:20:03.600Z",
+      "validUntil" : "2026-12-03T07:20:03.600Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m4",
+    "summary" : "看了看了，我喊得差点把邻居吵醒",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T06:20:05.500Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T06:20:05.500Z",
+      "validUntil" : "2026-12-03T07:20:05.500Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m5",
+    "summary" : "笑死，下回咱一起找个店看",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T06:20:07.400Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T06:20:07.400Z",
+      "validUntil" : "2026-12-03T07:20:07.400Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m6",
+    "summary" : "好，再加一条“防风外套”，标题直接叫“西山轻装清单”就行",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T06:20:09.300Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T06:20:09.300Z",
+      "validUntil" : "2026-12-03T07:20:09.300Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m7",
+    "summary" : "行，这些齐了，麻烦直接发个群里能转发的版本",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T06:20:11.200Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T06:20:11.200Z",
+      "validUntil" : "2026-12-03T07:20:11.200Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  } ],
+  "draft" : "",
+  "actions" : [ {
+    "eventId" : "m1",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：助理在吗，帮我们整理一版周日西山徒步的随身物品清单",
+    "elapsedMs" : 920,
+    "at" : "2026-12-03T06:20:00.920Z",
+    "epoch" : 1
+  }, {
+    "eventId" : "m2",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：哈哈你们昨晚看球了吗，最后那个绝杀太离谱了",
+    "elapsedMs" : 2720,
+    "at" : "2026-12-03T06:20:02.720Z",
+    "epoch" : 3
+  }, {
+    "eventId" : "m3",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：我补充一下，必带项目里要写清“防滑徒步鞋”和“两升饮用水”",
+    "elapsedMs" : 4520,
+    "at" : "2026-12-03T06:20:04.520Z",
+    "epoch" : 5
+  }, {
+    "eventId" : "m4",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：看了看了，我喊得差点把邻居吵醒",
+    "elapsedMs" : 6420,
+    "at" : "2026-12-03T06:20:06.420Z",
+    "epoch" : 7
+  }, {
+    "eventId" : "m5",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：笑死，下回咱一起找个店看",
+    "elapsedMs" : 8320,
+    "at" : "2026-12-03T06:20:08.320Z",
+    "epoch" : 9
+  }, {
+    "eventId" : "m6",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：好，再加一条“防风外套”，标题直接叫“西山轻装清单”就行",
+    "elapsedMs" : 10220,
+    "at" : "2026-12-03T06:20:10.220Z",
+    "epoch" : 11
+  }, {
+    "eventId" : "m7",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：行，这些齐了，麻烦直接发个群里能转发的版本",
+    "elapsedMs" : 12120,
+    "at" : "2026-12-03T06:20:12.120Z",
+    "epoch" : 13
+  } ],
+  "seq" : 64
+}

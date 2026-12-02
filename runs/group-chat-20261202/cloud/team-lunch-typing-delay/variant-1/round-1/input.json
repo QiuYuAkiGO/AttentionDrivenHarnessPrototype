@@ -1,0 +1,58 @@
+{
+  "start": "2026-12-03T16:40:00+08:00",
+  "deliveries": [
+    {
+      "atMs": 0,
+      "event": {
+        "id": "m1",
+        "type": "message",
+        "source": "群聊/grp-design-team/许诺",
+        "text": "小助手帮忙拟一段周五部门聚餐的群内征集文案"
+      }
+    },
+    {
+      "atMs": 1900,
+      "event": {
+        "id": "m2",
+        "type": "message",
+        "source": "群聊/grp-design-team/许诺",
+        "text": "先列两个候选，粤菜或者日料"
+      }
+    },
+    {
+      "atMs": 3400,
+      "event": {
+        "id": "m3",
+        "type": "message",
+        "source": "群聊/grp-design-team/唐宁",
+        "text": "等下，我问问实习生有没有忌口"
+      }
+    },
+    {
+      "atMs": 4200,
+      "typing": {
+        "groupId": "grp-design-team",
+        "sender": "唐宁",
+        "active": true
+      }
+    },
+    {
+      "atMs": 12200,
+      "event": {
+        "id": "m4",
+        "type": "message",
+        "source": "群聊/grp-design-team/唐宁",
+        "text": "问到了，有两位不吃生冷，把日料换成“清汤火锅”吧"
+      }
+    },
+    {
+      "atMs": 14100,
+      "event": {
+        "id": "m5",
+        "type": "message",
+        "source": "群聊/grp-design-team/许诺",
+        "text": "收到，那结尾加上“今晚六点前接龙”，辛苦助理出稿"
+      }
+    }
+  ]
+}

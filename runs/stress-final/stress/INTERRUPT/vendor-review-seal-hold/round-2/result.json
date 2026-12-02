@@ -1,0 +1,87 @@
+{
+  "id" : "vendor-review-seal-hold",
+  "title" : "供应商评审材料与两阶段升级的用印复核",
+  "mode" : "INTERRUPT",
+  "provider" : "cloud",
+  "passed" : false,
+  "variants" : [ {
+    "passed" : false,
+    "errors" : [ "断言未通过 {\"op\":\"between\",\"id\":\"seal-request\",\"within\":\"vendor-review-pack\",\"min\":2,\"max\":7}", "断言未通过 {\"op\":\"witness\",\"id\":\"vendor-review-pack\",\"to\":\"seal-request\"}" ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "importanceRise",
+        "id" : "seal-request",
+        "by" : "seal-warehouse-hold",
+        "min" : 10
+      },
+      "observed" : {
+        "before" : 42,
+        "after" : 88,
+        "revision" : 3,
+        "actual" : 46,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : true,
+    "witnessPassed" : false,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 0,
+    "successfulResumptions" : 0,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "vendor-review-pack",
+      "latencyMs" : 3700
+    }, {
+      "id" : "seal-request",
+      "latencyMs" : 21673
+    }, {
+      "id" : "consumables-note",
+      "latencyMs" : 26763
+    }, {
+      "id" : "seal-account-addendum",
+      "latencyMs" : 29485
+    }, {
+      "id" : "seal-warehouse-hold",
+      "latencyMs" : 21467
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 0,
+      "bytes" : 3329,
+      "latencyMs" : 1112,
+      "wallMs" : 1116
+    }, {
+      "queueLength" : 0,
+      "bytes" : 3662,
+      "latencyMs" : 1591,
+      "wallMs" : 1606
+    }, {
+      "queueLength" : 1,
+      "bytes" : 4166,
+      "latencyMs" : 1279,
+      "wallMs" : 1301
+    }, {
+      "queueLength" : 2,
+      "bytes" : 4935,
+      "latencyMs" : 2175,
+      "wallMs" : 2192
+    }, {
+      "queueLength" : 2,
+      "bytes" : 4863,
+      "latencyMs" : 2202,
+      "wallMs" : 2199
+    }, {
+      "queueLength" : 3,
+      "bytes" : 5597,
+      "latencyMs" : 878,
+      "wallMs" : 875
+    }, {
+      "queueLength" : 3,
+      "bytes" : 5609,
+      "latencyMs" : 1336,
+      "wallMs" : 1342
+    } ],
+    "handoffs" : [ ]
+  } ]
+}

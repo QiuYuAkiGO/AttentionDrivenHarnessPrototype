@@ -1,0 +1,50 @@
+{
+  "start": "2026-12-03T19:05:00+08:00",
+  "deliveries": [
+    {
+      "atMs": 0,
+      "event": {
+        "id": "m1",
+        "type": "message",
+        "source": "群聊/grp-ops-event/韩冰",
+        "text": "助理等下帮我把年会采购预算汇总成一段群公告"
+      }
+    },
+    {
+      "atMs": 2100,
+      "event": {
+        "id": "m2",
+        "type": "message",
+        "source": "群聊/grp-ops-event/韩冰",
+        "text": "目前确定的是场地押金八千、茶歇三千五，还有物料和奖品那两笔我翻下聊天记录发你"
+      }
+    },
+    {
+      "atMs": 10400,
+      "event": {
+        "id": "m3",
+        "type": "message",
+        "source": "群聊/grp-ops-event/韩冰",
+        "text": "翻到物料是两千二了，不过奖品报价单刚才供应商说要重发一版"
+      }
+    },
+    {
+      "atMs": 12600,
+      "event": {
+        "id": "m4",
+        "type": "message",
+        "source": "群聊/grp-ops-event/顾言",
+        "text": "那不急，奖品那块金额变动挺大的"
+      }
+    },
+    {
+      "atMs": 14800,
+      "event": {
+        "id": "m5",
+        "type": "message",
+        "source": "群聊/grp-ops-event/韩冰",
+        "text": "嗯，我等新报价发过来把最终数补齐了，再让助理一起出"
+      }
+    }
+  ]
+}

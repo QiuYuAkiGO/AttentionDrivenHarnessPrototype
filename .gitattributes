@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+
+# The authorship and replay manifests identify these artifacts by their original bytes.
+lab/group-chat/fixtures/*.json -text !eol
+src/main/resources/scenarios/*.json -text !eol
+src/test/java/dev/attention/*.java -text !eol
+runs/** -text !eol

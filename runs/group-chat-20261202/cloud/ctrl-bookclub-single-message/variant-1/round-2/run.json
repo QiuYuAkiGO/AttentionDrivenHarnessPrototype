@@ -1,0 +1,17 @@
+{
+  "configuration" : {
+    "provider" : "cloud",
+    "scorer" : "deepseek-flash @ https://api.deepseek.com/chat/completions",
+    "executor" : "deepseek-flash @ https://api.deepseek.com/chat/completions",
+    "maxScoreBytes" : 0,
+    "profile" : "serial",
+    "holdMs" : 30000
+  },
+  "allDelivered" : true,
+  "settled" : true,
+  "lastDeliveryMs" : 0,
+  "endMs" : 10020,
+  "tailMs" : 10000,
+  "timeoutMs" : 150000,
+  "clock" : "wall"
+}

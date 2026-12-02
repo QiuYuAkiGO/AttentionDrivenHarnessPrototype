@@ -1,0 +1,8 @@
+{
+  "modelRequested": "TEN_Turn_Detection",
+  "mode": "prepare-only",
+  "fixtureSha256": {
+    "baseline-controls.json": "15e4dd398fccba3e1772e96216fc71329a7278ac5f4d673a0c408c410cb30a7c",
+    "transcripts.json": "892465b73806fbae76b698c50a6b27c7529ffb927af12517d26faa6064fe4f63"
+  }
+}

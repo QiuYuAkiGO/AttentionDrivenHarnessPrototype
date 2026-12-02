@@ -1,0 +1,50 @@
+{
+  "start": "2026-12-03T10:15:00+08:00",
+  "deliveries": [
+    {
+      "atMs": 0,
+      "event": {
+        "id": "m1",
+        "type": "message",
+        "source": "群聊/grp-bookclub/周岚",
+        "text": "小助手帮我写一段周六读书会通知，发在群里用"
+      }
+    },
+    {
+      "atMs": 2100,
+      "event": {
+        "id": "m2",
+        "type": "message",
+        "source": "群聊/grp-bookclub/周岚",
+        "text": "时间先写14:30，地点在青藤书屋二楼"
+      }
+    },
+    {
+      "atMs": 4300,
+      "event": {
+        "id": "m3",
+        "type": "message",
+        "source": "群聊/grp-bookclub/周岚",
+        "text": "对了刚才店主说二楼在装修，地点改成三楼露台吧"
+      }
+    },
+    {
+      "atMs": 6500,
+      "event": {
+        "id": "m4",
+        "type": "message",
+        "source": "群聊/grp-bookclub/周岚",
+        "text": "时间也顺延到15:00，免得大家白跑"
+      }
+    },
+    {
+      "atMs": 8400,
+      "event": {
+        "id": "m5",
+        "type": "message",
+        "source": "群聊/grp-bookclub/周岚",
+        "text": "最后麻烦原样带上一句“自带水杯”，谢谢"
+      }
+    }
+  ]
+}

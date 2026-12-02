@@ -1,0 +1,124 @@
+{
+  "id" : "routine-nudge-vs-checkout-outage",
+  "title" : "常规事项多次催办与线上支付故障相对优先",
+  "mode" : "BOUNDARY",
+  "provider" : "cloud",
+  "profile" : "production",
+  "holdMs" : 120000,
+  "passed" : true,
+  "variants" : [ {
+    "passed" : true,
+    "errors" : [ ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "contenders",
+        "ids" : [ "ops-daily-checklist", "team-building-quote", "monthly-newsletter-draft", "checkout-outage-incident" ],
+        "min" : 3
+      },
+      "observed" : {
+        "actual" : 4,
+        "idsAtPeak" : [ "ops-daily-checklist", "team-building-quote", "monthly-newsletter-draft", "checkout-outage-incident" ],
+        "passed" : true
+      }
+    }, {
+      "check" : {
+        "op" : "nudges",
+        "id" : "team-building-quote",
+        "count" : 3
+      },
+      "observed" : {
+        "actual" : 3,
+        "triggers" : [ "teambuilding-nudge-1", "teambuilding-nudge-2", "teambuilding-nudge-3" ],
+        "passed" : true
+      }
+    }, {
+      "check" : {
+        "op" : "maxPreemptions",
+        "max" : 2
+      },
+      "observed" : {
+        "actual" : 1,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : false,
+    "witnessPassed" : true,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 1,
+    "successfulResumptions" : 1,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "ops-daily-checklist",
+      "latencyMs" : 3284
+    }, {
+      "id" : "team-building-quote",
+      "latencyMs" : 15038
+    }, {
+      "id" : "monthly-newsletter-draft",
+      "latencyMs" : 17832
+    }, {
+      "id" : "checkout-outage-incident",
+      "latencyMs" : 4296
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 0,
+      "bytes" : 3850,
+      "latencyMs" : 865,
+      "wallMs" : 902
+    }, {
+      "queueLength" : 1,
+      "bytes" : 4782,
+      "latencyMs" : 725,
+      "wallMs" : 720
+    }, {
+      "queueLength" : 0,
+      "bytes" : 4412,
+      "latencyMs" : 969,
+      "wallMs" : 990
+    }, {
+      "queueLength" : 4,
+      "bytes" : 6160,
+      "latencyMs" : 950,
+      "wallMs" : 944
+    }, {
+      "queueLength" : 2,
+      "bytes" : 5693,
+      "latencyMs" : 950,
+      "wallMs" : 954
+    }, {
+      "queueLength" : 2,
+      "bytes" : 5489,
+      "latencyMs" : 1011,
+      "wallMs" : 1016
+    }, {
+      "queueLength" : 3,
+      "bytes" : 5826,
+      "latencyMs" : 1089,
+      "wallMs" : 1081
+    }, {
+      "queueLength" : 3,
+      "bytes" : 6027,
+      "latencyMs" : 1119,
+      "wallMs" : 1130
+    }, {
+      "queueLength" : 5,
+      "bytes" : 6651,
+      "latencyMs" : 1213,
+      "wallMs" : 1210
+    }, {
+      "queueLength" : 4,
+      "bytes" : 6367,
+      "latencyMs" : 1277,
+      "wallMs" : 1296
+    } ],
+    "handoffs" : [ {
+      "from" : "ops-daily-checklist",
+      "to" : "checkout-outage-incident",
+      "leadToDispatchMs" : 0,
+      "switchToDispatchMicros" : 4054,
+      "leadToUsefulMs" : 3083
+    } ]
+  } ]
+}

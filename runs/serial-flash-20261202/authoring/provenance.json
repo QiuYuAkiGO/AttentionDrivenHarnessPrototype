@@ -1,0 +1,22 @@
+{
+  "author": "Antigravity CLI",
+  "version": "1.5.21",
+  "artifacts": [
+    {
+      "file": "src/main/resources/scenarios/attention-life.json",
+      "conversationId": "9ebb885d-4ed7-45d9-8bde-3be7f5178b6e",
+      "response": "scenarios-proxy.agy.json",
+      "responseSha256": "eca0c6ba1d3f23bae4942275f3afdc52b0ca2dec897384cda8c5fb236092aa59",
+      "fileSha256": "ea2aa4fbdb5827a3d0f56ed4db169baea298eb67e100a8e792fdcd72c5687615",
+      "sourceMatchesCliResponse": true
+    },
+    {
+      "file": "src/test/java/dev/attention/SerialSchedulingTest.java",
+      "conversationId": "7a93bec9-f865-4f21-aad9-dc3aabca72db",
+      "response": "junit-complete.agy.json",
+      "responseSha256": "adcd45010923888ed0e2f39a2c3d5bfa30859199615230064aa453f6e3e35525",
+      "fileSha256": "3ae3c587a15570176cc04e244442480a50186483e7866cedbe4118190c3840d0",
+      "sourceMatchesCliResponse": true
+    }
+  ]
+}

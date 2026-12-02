@@ -1,0 +1,220 @@
+{
+  "mode" : "BOUNDARY",
+  "provider" : "mock",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "cooldownRemainingMs" : 0,
+  "asOf" : "2026-12-03T02:15:18.400Z",
+  "elapsedMs" : 18400,
+  "focus" : null,
+  "epoch" : 10,
+  "tasks" : [ {
+    "id" : "m1",
+    "summary" : "小助手帮我写一段周六读书会通知，发在群里用",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T02:15:00Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T02:15:00Z",
+      "validUntil" : "2026-12-03T03:15:00Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m2",
+    "summary" : "时间先写14:30，地点在青藤书屋二楼",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T02:15:02.100Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T02:15:02.100Z",
+      "validUntil" : "2026-12-03T03:15:02.100Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m3",
+    "summary" : "对了刚才店主说二楼在装修，地点改成三楼露台吧",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T02:15:04.300Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T02:15:04.300Z",
+      "validUntil" : "2026-12-03T03:15:04.300Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m4",
+    "summary" : "时间也顺延到15:00，免得大家白跑",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T02:15:06.500Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T02:15:06.500Z",
+      "validUntil" : "2026-12-03T03:15:06.500Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  }, {
+    "id" : "m5",
+    "summary" : "最后麻烦原样带上一句“自带水杯”，谢谢",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T02:15:08.400Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 50,
+      "baseUrgency" : 45,
+      "importance" : 50.0,
+      "urgency" : 45.0,
+      "priority" : 47.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T02:15:08.400Z",
+      "validUntil" : "2026-12-03T03:15:08.400Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "无"
+    }
+  } ],
+  "draft" : "",
+  "actions" : [ {
+    "eventId" : "m1",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：小助手帮我写一段周六读书会通知，发在群里用",
+    "elapsedMs" : 920,
+    "at" : "2026-12-03T02:15:00.920Z",
+    "epoch" : 1
+  }, {
+    "eventId" : "m2",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：时间先写14:30，地点在青藤书屋二楼",
+    "elapsedMs" : 3020,
+    "at" : "2026-12-03T02:15:03.020Z",
+    "epoch" : 3
+  }, {
+    "eventId" : "m3",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：对了刚才店主说二楼在装修，地点改成三楼露台吧",
+    "elapsedMs" : 5220,
+    "at" : "2026-12-03T02:15:05.220Z",
+    "epoch" : 5
+  }, {
+    "eventId" : "m4",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：时间也顺延到15:00，免得大家白跑",
+    "elapsedMs" : 7420,
+    "at" : "2026-12-03T02:15:07.420Z",
+    "epoch" : 7
+  }, {
+    "eventId" : "m5",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "提醒与答复：最后麻烦原样带上一句“自带水杯”，谢谢",
+    "elapsedMs" : 9320,
+    "at" : "2026-12-03T02:15:09.320Z",
+    "epoch" : 9
+  } ],
+  "seq" : 46
+}

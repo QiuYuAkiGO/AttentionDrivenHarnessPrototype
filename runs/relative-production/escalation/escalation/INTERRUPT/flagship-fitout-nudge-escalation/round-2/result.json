@@ -1,0 +1,126 @@
+{
+  "id" : "flagship-fitout-nudge-escalation",
+  "title" : "旗舰店筹建多次催办确认单升级处理",
+  "mode" : "INTERRUPT",
+  "provider" : "cloud",
+  "profile" : "production",
+  "holdMs" : 120000,
+  "passed" : false,
+  "variants" : [ {
+    "passed" : false,
+    "errors" : [ "断言未通过 {\"op\":\"between\",\"id\":\"fitout-access-confirm\",\"within\":\"launch-prep-checklist\",\"min\":2,\"max\":5}" ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "contenders",
+        "ids" : [ "launch-prep-checklist", "fitout-access-confirm", "opening-poster-review", "member-preview-roster", "kol-visit-schedule" ],
+        "min" : 4
+      },
+      "observed" : {
+        "actual" : 5,
+        "idsAtPeak" : [ "launch-prep-checklist", "fitout-access-confirm", "opening-poster-review", "member-preview-roster", "kol-visit-schedule" ],
+        "passed" : true
+      }
+    }, {
+      "check" : {
+        "op" : "nudges",
+        "id" : "fitout-access-confirm",
+        "count" : 3
+      },
+      "observed" : {
+        "actual" : 3,
+        "triggers" : [ "fitout-nudge-1", "fitout-nudge-2", "fitout-nudge-3" ],
+        "passed" : true
+      }
+    }, {
+      "check" : {
+        "op" : "maxPreemptions",
+        "max" : 1
+      },
+      "observed" : {
+        "actual" : 0,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : false,
+    "witnessPassed" : true,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 0,
+    "successfulResumptions" : 0,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "launch-prep-checklist",
+      "latencyMs" : 8905
+    }, {
+      "id" : "fitout-access-confirm",
+      "latencyMs" : 32640
+    }, {
+      "id" : "opening-poster-review",
+      "latencyMs" : 37844
+    }, {
+      "id" : "member-preview-roster",
+      "latencyMs" : 42922
+    }, {
+      "id" : "kol-visit-schedule",
+      "latencyMs" : 46317
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 0,
+      "bytes" : 3938,
+      "latencyMs" : 2106,
+      "wallMs" : 2139
+    }, {
+      "queueLength" : 1,
+      "bytes" : 4837,
+      "latencyMs" : 1268,
+      "wallMs" : 1261
+    }, {
+      "queueLength" : 0,
+      "bytes" : 4461,
+      "latencyMs" : 1299,
+      "wallMs" : 1308
+    }, {
+      "queueLength" : 2,
+      "bytes" : 5199,
+      "latencyMs" : 1336,
+      "wallMs" : 1327
+    }, {
+      "queueLength" : 3,
+      "bytes" : 5576,
+      "latencyMs" : 1397,
+      "wallMs" : 1374
+    }, {
+      "queueLength" : 4,
+      "bytes" : 6688,
+      "latencyMs" : 902,
+      "wallMs" : 906
+    }, {
+      "queueLength" : 5,
+      "bytes" : 6939,
+      "latencyMs" : 1195,
+      "wallMs" : 1206
+    }, {
+      "queueLength" : 6,
+      "bytes" : 7444,
+      "latencyMs" : 1259,
+      "wallMs" : 1256
+    }, {
+      "queueLength" : 6,
+      "bytes" : 7297,
+      "latencyMs" : 1599,
+      "wallMs" : 1598
+    }, {
+      "queueLength" : 4,
+      "bytes" : 6530,
+      "latencyMs" : 1850,
+      "wallMs" : 1856
+    }, {
+      "queueLength" : 5,
+      "bytes" : 7070,
+      "latencyMs" : 1976,
+      "wallMs" : 1957
+    } ],
+    "handoffs" : [ ]
+  } ]
+}

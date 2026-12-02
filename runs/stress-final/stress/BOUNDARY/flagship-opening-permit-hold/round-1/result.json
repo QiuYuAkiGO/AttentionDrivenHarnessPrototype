@@ -1,0 +1,110 @@
+{
+  "id" : "flagship-opening-permit-hold",
+  "title" : "旗舰店开业并行重点事项与中庭搭建受阻",
+  "mode" : "BOUNDARY",
+  "provider" : "cloud",
+  "passed" : false,
+  "variants" : [ {
+    "passed" : false,
+    "errors" : [ "断言未通过 {\"op\":\"between\",\"id\":\"atrium-display-form\",\"within\":\"store-launch-list\",\"min\":2,\"max\":6}", "断言未通过 {\"op\":\"witness\",\"id\":\"store-launch-list\",\"to\":\"atrium-display-form\"}" ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "contenders",
+        "ids" : [ "store-launch-list", "mall-promo-copy", "atrium-display-form", "vip-invite-list", "media-gift-brief" ],
+        "min" : 4
+      },
+      "observed" : {
+        "actual" : 5,
+        "idsAtPeak" : [ "store-launch-list", "mall-promo-copy", "atrium-display-form", "vip-invite-list", "media-gift-brief" ],
+        "passed" : true
+      }
+    }, {
+      "check" : {
+        "op" : "importanceRise",
+        "id" : "atrium-display-form",
+        "by" : "atrium-hold-alert",
+        "min" : 10
+      },
+      "observed" : {
+        "before" : 72,
+        "after" : 88,
+        "revision" : 2,
+        "actual" : 16,
+        "passed" : true
+      }
+    }, {
+      "check" : {
+        "op" : "maxPreemptions",
+        "max" : 1
+      },
+      "observed" : {
+        "actual" : 0,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : true,
+    "witnessPassed" : false,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 0,
+    "successfulResumptions" : 0,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "store-launch-list",
+      "latencyMs" : 3394
+    }, {
+      "id" : "mall-promo-copy",
+      "latencyMs" : 25075
+    }, {
+      "id" : "atrium-display-form",
+      "latencyMs" : 17779
+    }, {
+      "id" : "vip-invite-list",
+      "latencyMs" : 30055
+    }, {
+      "id" : "media-gift-brief",
+      "latencyMs" : 32626
+    }, {
+      "id" : "atrium-hold-alert",
+      "latencyMs" : 18677
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 0,
+      "bytes" : 3338,
+      "latencyMs" : 1078,
+      "wallMs" : 1108
+    }, {
+      "queueLength" : 2,
+      "bytes" : 4595,
+      "latencyMs" : 1342,
+      "wallMs" : 1336
+    }, {
+      "queueLength" : 0,
+      "bytes" : 3820,
+      "latencyMs" : 1626,
+      "wallMs" : 1629
+    }, {
+      "queueLength" : 1,
+      "bytes" : 4206,
+      "latencyMs" : 1626,
+      "wallMs" : 1629
+    }, {
+      "queueLength" : 3,
+      "bytes" : 4976,
+      "latencyMs" : 1626,
+      "wallMs" : 1615
+    }, {
+      "queueLength" : 4,
+      "bytes" : 6154,
+      "latencyMs" : 1221,
+      "wallMs" : 1218
+    }, {
+      "queueLength" : 4,
+      "bytes" : 6119,
+      "latencyMs" : 1281,
+      "wallMs" : 1294
+    } ],
+    "handoffs" : [ ]
+  } ]
+}

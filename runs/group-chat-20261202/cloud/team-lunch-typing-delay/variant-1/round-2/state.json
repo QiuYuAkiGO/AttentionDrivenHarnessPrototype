@@ -1,0 +1,220 @@
+{
+  "mode" : "BOUNDARY",
+  "provider" : "cloud",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "cooldownRemainingMs" : 0,
+  "asOf" : "2026-12-03T08:40:24.103Z",
+  "elapsedMs" : 24103,
+  "focus" : null,
+  "epoch" : 10,
+  "tasks" : [ {
+    "id" : "m1",
+    "summary" : "小助手帮忙拟一段周五部门聚餐的群内征集文案",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T08:40:00Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 55,
+      "baseUrgency" : 45,
+      "importance" : 55.0,
+      "urgency" : 45.0,
+      "priority" : 50.0,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T08:40:00Z",
+      "validUntil" : "2026-12-03T10:40:00Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "等待群成员回复参加意向和地点推荐"
+    }
+  }, {
+    "id" : "m2",
+    "summary" : "先列两个候选，粤菜或者日料",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T08:40:01.901Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 55,
+      "baseUrgency" : 35,
+      "importance" : 55.0,
+      "urgency" : 35.0,
+      "priority" : 45.0,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T08:40:03.939Z",
+      "validUntil" : "2026-12-03T10:40:03.939Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "等待群成员补充推荐或投票，确定餐厅后订位"
+    }
+  }, {
+    "id" : "m3",
+    "summary" : "等下，我问问实习生有没有忌口",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T08:40:03.401Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 40,
+      "baseUrgency" : 20,
+      "importance" : 40.0,
+      "urgency" : 20.0,
+      "priority" : 30.0,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T08:40:03.939Z",
+      "validUntil" : "2026-12-03T10:40:03.939Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "等待唐宁反馈实习生忌口/过敏信息；等待更多地点推荐或对粤菜、日料的投票"
+    }
+  }, {
+    "id" : "m4",
+    "summary" : "问到了，有两位不吃生冷，把日料换成“清汤火锅”吧",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T08:40:12.205Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 70,
+      "baseUrgency" : 60,
+      "importance" : 70.0,
+      "urgency" : 60.0,
+      "priority" : 65.0,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T08:40:12.205Z",
+      "validUntil" : "2026-12-03T09:40:12.205Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "等待群成员补充推荐或对粤菜、清汤火锅投票，以确定最终地点"
+    }
+  }, {
+    "id" : "m5",
+    "summary" : "收到，那结尾加上“今晚六点前接龙”，辛苦助理出稿",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T08:40:14.101Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : "2026-12-03T10:00:00Z",
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 78,
+      "baseUrgency" : 72,
+      "importance" : 78.0,
+      "urgency" : 72.080775,
+      "priority" : 75.04038750000001,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T08:40:14.410Z",
+      "validUntil" : "2026-12-03T09:40:14.410Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.5
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "出稿并在群内发布聚餐通知"
+    }
+  } ],
+  "draft" : "",
+  "actions" : [ {
+    "eventId" : "m1",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "【周五部门聚餐征集】\n各位同事好！本周五晚部门聚餐，想先统计一下大家的意向～\n1️⃣ 时间：周五下班后（具体时间待定）\n2️⃣ 地点：欢迎大家推荐餐厅或菜系\n3️⃣ 忌口/过敏：有特殊饮食需求的请备注\n请在群里回复「参加+推荐地点」，方便我们尽快订位，谢谢大家！",
+    "elapsedMs" : 2842,
+    "at" : "2026-12-03T08:40:02.842Z",
+    "epoch" : 1
+  }, {
+    "eventId" : "m2",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "收到～先记下两个候选：粤菜、日料。大家可以在群里继续补充推荐，也可以对这两个投个票，方便尽快定下来订位。",
+    "elapsedMs" : 6613,
+    "at" : "2026-12-03T08:40:06.613Z",
+    "epoch" : 3
+  }, {
+    "eventId" : "m3",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "好的，唐宁～等你确认完实习生的忌口，在群里补充一下就行。目前候选地点是粤菜和日料，等忌口信息齐了再一起定，方便订位。",
+    "elapsedMs" : 8004,
+    "at" : "2026-12-03T08:40:08.004Z",
+    "epoch" : 5
+  }, {
+    "eventId" : "m4",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "收到，唐宁～已记下：两位不吃生冷，候选地点从日料改为「清汤火锅」。目前候选是粤菜和清汤火锅，大家可以在群里继续补充或投票，方便尽快定下来订位。",
+    "elapsedMs" : 14410,
+    "at" : "2026-12-03T08:40:14.410Z",
+    "epoch" : 7
+  }, {
+    "eventId" : "m5",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "收到，许诺～聚餐通知稿结尾会加上「今晚六点前接龙」，我这就出稿发群里。",
+    "elapsedMs" : 16554,
+    "at" : "2026-12-03T08:40:16.554Z",
+    "epoch" : 9
+  } ],
+  "seq" : 48
+}

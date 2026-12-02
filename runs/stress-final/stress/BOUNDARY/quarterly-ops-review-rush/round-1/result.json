@@ -1,0 +1,83 @@
+{
+  "id" : "quarterly-ops-review-rush",
+  "title" : "季度经营复盘会多部门重要材料并发汇总",
+  "mode" : "BOUNDARY",
+  "provider" : "cloud",
+  "passed" : true,
+  "variants" : [ {
+    "passed" : true,
+    "errors" : [ ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "contenders",
+        "ids" : [ "ops-review-prep", "branch-budget-check", "key-account-brief", "hr-headcount-note", "service-sla-summary" ],
+        "min" : 4
+      },
+      "observed" : {
+        "actual" : 5,
+        "idsAtPeak" : [ "ops-review-prep", "branch-budget-check", "key-account-brief", "hr-headcount-note", "service-sla-summary" ],
+        "passed" : true
+      }
+    }, {
+      "check" : {
+        "op" : "maxPreemptions",
+        "max" : 0
+      },
+      "observed" : {
+        "actual" : 0,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : false,
+    "witnessPassed" : true,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 0,
+    "successfulResumptions" : 0,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "ops-review-prep",
+      "latencyMs" : 4165
+    }, {
+      "id" : "branch-budget-check",
+      "latencyMs" : 21039
+    }, {
+      "id" : "key-account-brief",
+      "latencyMs" : 17998
+    }, {
+      "id" : "hr-headcount-note",
+      "latencyMs" : 23818
+    }, {
+      "id" : "service-sla-summary",
+      "latencyMs" : 26686
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 0,
+      "bytes" : 3339,
+      "latencyMs" : 1523,
+      "wallMs" : 1525
+    }, {
+      "queueLength" : 0,
+      "bytes" : 3913,
+      "latencyMs" : 1024,
+      "wallMs" : 1031
+    }, {
+      "queueLength" : 3,
+      "bytes" : 5260,
+      "latencyMs" : 1203,
+      "wallMs" : 1183
+    }, {
+      "queueLength" : 1,
+      "bytes" : 4444,
+      "latencyMs" : 1518,
+      "wallMs" : 1541
+    }, {
+      "queueLength" : 2,
+      "bytes" : 4851,
+      "latencyMs" : 1639,
+      "wallMs" : 1649
+    } ],
+    "handoffs" : [ ]
+  } ]
+}

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>注意力调度台</title><link rel="stylesheet" href="/studio.css"><script defer src="/studio.js"></script></head>
+<body>
+<header><div class="brand"><span class="mark" aria-hidden="true">≋</span> Attention Harness</div><span id="connection">连接中</span></header>
+<main>
+<div class="top"><div><h1>注意力调度台</h1><p id="subtitle">选择场景和模式，观察一个任务怎样被打断并恢复。</p></div><output id="clock">—</output></div>
+<section class="controls" aria-label="运行设置">
+<label>场景<select id="scenario"></select></label><label>抢占方式<select id="mode"><option value="INTERRUPT">生成中途</option><option value="BOUNDARY">步骤边界</option></select></label>
+<label id="goalField" hidden>用户目标<input id="goal" value="按时完成我的待办与提醒"></label>
+<button class="primary" id="start">开始运行</button><button id="advance" disabled>推进 1 分钟</button>
+</section><p id="notice" role="status"></p>
+<div class="grid">
+<section class="panel focus"><div class="heading"><h2>当前焦点</h2><span id="epoch" class="meta"></span></div>
+<div id="focusTitle" class="focus-title">等待运行</div><p id="progress" class="detail"></p>
+<details><summary>执行草稿</summary><pre id="draft">—</pre></details></section>
+<section class="panel compose"><h2>投递事件</h2><form id="eventForm">
+<label class="sr" for="message">事件正文</label><textarea id="message" placeholder="例如：十分钟后开会，提前两分钟提醒我" rows="2" required></textarea>
+<label id="criticalField" hidden><input type="checkbox" id="critical"> 加急，立即抢占</label>
+<div class="formline"><select id="type" aria-label="事件类型"><option value="message">用户请求</option><option value="nudge">催办关联任务</option><option value="reminder">提醒</option><option value="background">背景消息</option><option value="checklist">清单（每行一项）</option></select><select id="related" aria-label="关联事件"><option value="">独立事件</option></select><button id="send" disabled>投递</button></div></form></section>
+<section class="panel"><div class="heading"><h2>事件队列</h2><span id="queueCount" class="meta"></span></div><div id="queue" class="records"><p class="empty">本次运行的事件会显示在这里。</p></div></section>
+<section class="panel"><div class="heading"><h2>已提交结果</h2><span id="actionCount" class="meta"></span></div><div id="actions" class="records"><p class="empty">清单与用户消息箱暂时为空。</p></div></section>
+<section class="panel wide"><div class="heading"><h2>运行轨迹</h2><label class="filter">查看<select id="filter"><option value="key">切换与动作</option><option value="score">评分请求正文</option><option value="all">全部记录</option></select></label></div><div id="timeline"><p class="empty">启动后可以展开每次判断的实际数据。</p></div></section>
+</div></main></body></html>

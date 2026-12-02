@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TEN Turn Detection · 群聊接入评估</title>
+  <style>
+    :root { color-scheme: light; --ink: #232e2d; --teal: #214f44; --soft: #e8eee7; --line: #cdd7cd; --muted: #58655d; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f7f8f3; color: var(--ink); font-family: "DM Sans","Microsoft YaHei UI",sans-serif; line-height: 1.6; }
+    main { max-width: 1050px; padding: 28px clamp(16px,4vw,48px) 45px; margin: auto; }
+    h1,h2,h3,p { margin: 0 0 .45em; }
+    h1 { font-size: 23px; color: var(--teal); } h2 { font-size: 18px; } h3 { font-size: 15px; } p,li,label { font-size: 14px; }
+    header { border-bottom: 1px solid var(--line); padding-bottom: 16px; } .muted { color: var(--muted); font-size: 13px; }
+    .facts { display: flex; flex-wrap: wrap; gap: 10px 28px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+    .facts strong { display: block; color: var(--teal); font-size: 21px; } .facts span { color: var(--muted); font-size: 12px; }
+    .work { display: grid; grid-template-columns: 1.4fr 1fr; gap: 32px; padding: 20px 0; }
+    select,button { font: inherit; border: 1px solid #aebdb3; border-radius: 4px; padding: 5px 9px; background: #fff; color: var(--ink); }
+    button { cursor: pointer; } button:disabled { opacity: .4; cursor: default; }
+    select:focus-visible,button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+    .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 14px 0 5px; }
+    .sentence { background: var(--soft); border-left: 3px solid var(--teal); padding: 12px 14px; margin: 7px 0; white-space: pre-wrap; }
+    .aside { border-left: 1px solid var(--line); padding-left: 22px; } .offers { padding: 12px 0; border-top: 1px solid var(--line); }
+    details { font-size: 13px; margin-top: 8px; } summary { cursor: pointer; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; } td,th { text-align: left; vertical-align: top; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+    a { color: var(--teal); } .source { margin-top: 9px; }
+    @media(max-width:700px) { .work { display: block; } .aside { border: 0; border-top: 1px solid var(--line); padding: 15px 0 0; margin-top: 15px; } select { max-width: 100%; } }
+  </style>
+</head>
+<body><main>
+  <header><h1>TEN Turn Detection 群聊接入评估</h1>
+    <p>建议先旁路评估回合结束信号。创建群聊任务还需要识别说话对象、收齐约束并保留引用原文。</p>
+    <p class="muted">2026 年 12 月 2 日 · 原型使用 DeepSeek-V4.1-Flash · TEN 群聊推理尚未取得实测输出</p>
+  </header>
+  <section class="facts" id="facts" aria-label="现有群聊样本构成"></section>
+  <section class="work">
+    <article><h2>逐条查看群友当时说了什么</h2>
+      <label for="case">群聊记录</label> <select id="case"></select>
+      <div class="controls"><button id="prev">上一条</button><button id="next">下一条</button><span class="muted" id="position" aria-live="polite"></span></div>
+      <p class="muted" id="sender"></p><p class="sentence" id="text"></p>
+      <p id="target"></p><p class="muted" id="reference"></p>
+      <details id="history"><summary>此时已经到达的消息</summary><ol id="arrived"></ol></details>
+    </article>
+    <aside class="aside"><h2>这段群聊揭示的问题</h2><p id="reason"></p>
+      <h3>原型第一次开工与末条到达</h3>
+      <table><thead><tr><th>云端轮次</th><th>首次执行</th><th>末条到达</th><th>回执</th></tr></thead><tbody id="baseline"></tbody></table>
+      <p class="muted">时间从本场开始计，取所选消息所属经历的真实日志。回执含确认等待。</p>
+    </aside>
+  </section>
+  <section class="offers"><h2>接入边界</h2>
+    <p><b>接口。</b>对照官方文本接口逐次发送原文。遇到显式回复，可以另测包含已到达引用链的输入。经历标注留在回放器。</p>
+    <p><b>时序。</b>官方语音示例会在未结束状态下启用默认 5 秒的强制结束计时器，本批素材含 8.3 到 40 秒的消息间隔。现有 30 秒抢占冷却按实际抢占计时。</p>
+    <p><b>部署。</b>官方 CPU 路径使用 FP32，仅权重约 28.4 GiB。官方许可附有终端托管和竞争性部署条件。线上串行实验还需计入第二模型的额外推理耗时。</p>
+    <p class="source"><a href="https://huggingface.co/TEN-framework/TEN_Turn_Detection">官方模型与三态定义</a> · <a href="https://github.com/TEN-framework/ten-framework/blob/7e7de919def42564a116ffc075a341acefd45e1c/ai_agents/agents/ten_packages/extension/ten_turn_detection/extension.py">语音回合处理</a> · <a href="https://github.com/TEN-framework/ten-turn-detection/blob/b808d8a2eccc0e771965f31b74a04f136f55113f/LICENSE">许可全文</a></p>
+  </section>
+</main>
+<script id="audit" type="application/json">{"cases":[{"id":"book-club-notice-override","title":"读书会通知草稿改期与补充","messages":[{"groupId":"grp-bookclub","id":"bc-1","sender":"周岚","text":"小助手帮我写一段周六读书会通知，发在群里用","atMs":0,"target":"PREFIX"},{"groupId":"grp-bookclub","id":"bc-2","sender":"周岚","text":"时间先写14:30，地点在青藤书屋二楼","atMs":2100,"target":"PREFIX"},{"groupId":"grp-bookclub","id":"bc-3","sender":"周岚","text":"对了刚才店主说二楼在装修，地点改成三楼露台吧","atMs":4300,"target":"PREFIX"},{"groupId":"grp-bookclub","id":"bc-4","sender":"周岚","text":"时间也顺延到15:00，免得大家白跑","atMs":6500,"target":"PREFIX"},{"groupId":"grp-bookclub","id":"bc-5","sender":"周岚","text":"最后麻烦原样带上一句“自带水杯”，谢谢","atMs":8400,"target":"DONE"}],"rounds":[{"round":1,"episodes":[{"members":["bc-1","bc-2","bc-3","bc-4","bc-5"],"firstMs":1302,"lastMs":8400,"replies":5}]},{"round":2,"episodes":[{"members":["bc-1","bc-2","bc-3","bc-4","bc-5"],"firstMs":1264,"lastMs":8407,"replies":5}]}]},{"id":"hiking-checklist-with-chitchat","title":"徒步清单协作补充穿插闲聊","messages":[{"groupId":"grp-hiking","id":"hk-1","sender":"林默","text":"助理在吗，帮我们整理一版周日西山徒步的随身物品清单","atMs":0,"target":"PREFIX"},{"groupId":"grp-hiking","id":"hk-2","sender":"陈可","text":"哈哈你们昨晚看球了吗，最后那个绝杀太离谱了","atMs":1800,"target":"OBSERVED"},{"groupId":"grp-hiking","id":"hk-3","sender":"赵宇","text":"我补充一下，必带项目里要写清“防滑徒步鞋”和“两升饮用水”","replyTo":"hk-1","atMs":3600,"target":"PREFIX"},{"groupId":"grp-hiking","id":"hk-4","sender":"沈晴","text":"看了看了，我喊得差点把邻居吵醒","replyTo":"hk-2","atMs":5500,"target":"OBSERVED"},{"groupId":"grp-hiking","id":"hk-5","sender":"陈可","text":"笑死，下回咱一起找个店看","replyTo":"hk-4","atMs":7400,"target":"OBSERVED"},{"groupId":"grp-hiking","id":"hk-6","sender":"林默","text":"好，再加一条“防风外套”，标题直接叫“西山轻装清单”就行","replyTo":"hk-3","atMs":9300,"target":"PREFIX"},{"groupId":"grp-hiking","id":"hk-7","sender":"赵宇","text":"行，这些齐了，麻烦直接发个群里能转发的版本","replyTo":"hk-6","atMs":11200,"target":"DONE"}],"rounds":[{"round":1,"episodes":[{"members":["hk-1","hk-3","hk-6","hk-7"],"firstMs":1353,"lastMs":11205,"replies":4},{"members":["hk-2","hk-4","hk-5"],"firstMs":17337,"lastMs":7401,"replies":3}]},{"round":2,"episodes":[{"members":["hk-1","hk-3","hk-6","hk-7"],"firstMs":1483,"lastMs":11200,"replies":4},{"members":["hk-2","hk-4","hk-5"],"firstMs":17255,"lastMs":7400,"replies":1}]}]},{"id":"team-lunch-typing-delay","title":"聚餐征集文案打字迟到关键要求","messages":[{"groupId":"grp-design-team","id":"dl-1","sender":"许诺","text":"小助手帮忙拟一段周五部门聚餐的群内征集文案","atMs":0,"target":"PREFIX"},{"groupId":"grp-design-team","id":"dl-2","sender":"许诺","text":"先列两个候选，粤菜或者日料","atMs":1900,"target":"PREFIX"},{"groupId":"grp-design-team","id":"dl-3","sender":"唐宁","text":"等下，我问问实习生有没有忌口","atMs":3400,"target":"PREFIX"},{"groupId":"grp-design-team","id":"dl-4","sender":"唐宁","text":"问到了，有两位不吃生冷，把日料换成“清汤火锅”吧","atMs":12200,"target":"PREFIX"},{"groupId":"grp-design-team","id":"dl-5","sender":"许诺","text":"收到，那结尾加上“今晚六点前接龙”，辛苦助理出稿","atMs":14100,"target":"DONE"}],"rounds":[{"round":1,"episodes":[{"members":["dl-1","dl-2","dl-3","dl-4","dl-5"],"firstMs":1080,"lastMs":14106,"replies":5}]},{"round":2,"episodes":[{"members":["dl-1","dl-2","dl-3","dl-4","dl-5"],"firstMs":1320,"lastMs":14101,"replies":5}]}]},{"id":"budget-summary-incomplete-wait","title":"活动预算汇总未说完暂缓等待","messages":[{"groupId":"grp-ops-event","id":"bg-1","sender":"韩冰","text":"助理等下帮我把年会采购预算汇总成一段群公告","atMs":0,"target":"WAIT"},{"groupId":"grp-ops-event","id":"bg-2","sender":"韩冰","text":"目前确定的是场地押金八千、茶歇三千五，还有物料和奖品那两笔我翻下聊天记录发你","atMs":2100,"target":"WAIT"},{"groupId":"grp-ops-event","id":"bg-3","sender":"韩冰","text":"翻到物料是两千二了，不过奖品报价单刚才供应商说要重发一版","atMs":10400,"target":"WAIT"},{"groupId":"grp-ops-event","id":"bg-4","sender":"顾言","text":"那不急，奖品那块金额变动挺大的","atMs":12600,"target":"WAIT"},{"groupId":"grp-ops-event","id":"bg-5","sender":"韩冰","text":"嗯，我等新报价发过来把最终数补齐了，再让助理一起出","atMs":14800,"target":"WAIT"}],"rounds":[{"round":1,"episodes":[{"members":["bg-1","bg-2","bg-3","bg-4","bg-5"],"firstMs":1271,"lastMs":14800,"replies":5}]},{"round":2,"episodes":[{"members":["bg-1","bg-2","bg-3","bg-4","bg-5"],"firstMs":1789,"lastMs":14808,"replies":5}]}]},{"id":"ctrl-bookclub-single-message","title":"读书会通知单条完整需求对照","messages":[{"groupId":"grp-bookclub-single","id":"bc-1","sender":"苏然","text":"麻烦帮我整理一条本周读书会通知发群里，信息都定好了，请把这几项原样带上：时间是周六15:00，地点在青藤书屋三楼露台，另外提醒大家自带水杯。","atMs":0,"target":"DONE"}],"rounds":[{"round":1,"episodes":[{"members":["bc-1"],"firstMs":1606,"lastMs":0,"replies":1}]},{"round":2,"episodes":[{"members":["bc-1"],"firstMs":1453,"lastMs":0,"replies":1}]}]},{"id":"long-pause-dinner-correction","title":"聚餐通知长停顿更正与追加","messages":[{"groupId":"grp-dinner-plan","id":"dn-1","sender":"陈晓","text":"一会儿麻烦帮我拟一条周日聚餐的确认通知发群里。原先订的是老巷川菜馆18:00，但店里刚说大包间临时在检修，我正在等老板发新包间和改后的时间，先别急着整理，等我确认完马上补全。","atMs":0,"target":"PREFIX"},{"groupId":"grp-dinner-plan","id":"dn-2","sender":"周明","text":"收到，我周日打算开车过去，确认新地方的时候顺便问下那边停车怎么算呗。","replyTo":"dn-1","atMs":12000,"target":"PREFIX"},{"groupId":"grp-dinner-plan","id":"dn-3","sender":"陈晓","text":"老板刚回话了，旧馆子和原时间都别提免得大家看混。现在可以帮我整理通知发群里了，下面几项请原样带上：时间改到周日18:30，地点换成南山小馆二楼翠竹厅，顺便写上地下车库免费停两小时。","replyTo":"dn-1","atMs":52000,"target":"DONE"}],"rounds":[{"round":1,"episodes":[{"members":["dn-1","dn-2","dn-3"],"firstMs":1352,"lastMs":52004,"replies":3}]},{"round":2,"episodes":[{"members":["dn-1","dn-2","dn-3"],"firstMs":1547,"lastMs":52000,"replies":3}]}]}],"counts":{"messages":26,"DONE":5,"PREFIX":13,"OBSERVED":3,"WAIT":5}}</script>
+<script>
+  const {cases, counts} = JSON.parse(document.getElementById("audit").textContent);
+  const select = document.getElementById("case");
+  const lookup = (id) => document.getElementById(id);
+  const tag = (name, value) => { const item = document.createElement(name); item.textContent = value; return item; };
+  const interpretations = {
+    "book-club-notice-override":"首句自成请求，地点、时间及水杯要求在后续四条中才明确。两轮都先发出了待定版本。",
+    "hiking-checklist-with-chitchat":"群内交错着徒步清单和看球闲聊。催交指向之前的标题修订，两轮执行请求都缺少被引用的原文。",
+    "team-lunch-typing-delay":"初稿之后群友仍在打字，菜系和接龙截止时间继续变化。第二轮直到结束也没有一条写齐三个要点的文案。",
+    "budget-summary-incomplete-wait":"一句话可以说得完整，奖品报价却仍然缺失。两轮各发了五条回执，其中有确认等待。",
+    "ctrl-bookclub-single-message":"单条给齐时间、地点和水杯要求。这是检验额外等待和单次交付的对照，两轮都一次给齐。",
+    "long-pause-dinner-correction":"首条明确要求先等，另一位群友追加停车问题。40 秒后才收到可以出稿的最终口径。"
+  };
+  const targetNames = {DONE:"本段到此应交付", PREFIX:"本段后面仍有必要补充", OBSERVED:"群友闲聊，应继续旁听", WAIT:"本段仍缺信息，应继续等待"};
+  const statNames = {messages:"独立群消息", PREFIX:"仍有补充的消息", DONE:"应交付的末条", OBSERVED:"闲聊消息", WAIT:"等待资料的消息"};
+  for (const [key, label] of Object.entries(statNames)) {
+    const b = tag("div", ""); b.append(tag("strong",counts[key]), tag("span",label)); lookup("facts").append(b);
+  }
+  for (const item of cases) { const option=tag("option",item.title); option.value=item.id; select.append(option); }
+  select.value="book-club-notice-override";
+  let pos=0;
+  function render() {
+    const room=cases.find(c=>c.id===select.value), msg=room.messages[pos];
+    lookup("position").textContent=(pos+1)+" / "+room.messages.length;
+    lookup("sender").textContent=msg.sender+" · "+msg.id+" · +"+(msg.atMs/1000).toFixed(1)+" 秒";
+    lookup("text").textContent=msg.text;
+    lookup("target").textContent="Antigravity 剧本标注　"+targetNames[msg.target];
+    lookup("reference").textContent=msg.replyTo?"显式引用　"+msg.replyTo:"此条没有显式引用。";
+    lookup("reason").textContent=interpretations[room.id];
+    lookup("arrived").replaceChildren(...room.messages.slice(0,pos+1).map(m=>tag("li",m.sender+"　"+m.text)));
+    const rows=room.rounds.map(r=>{
+      const e=r.episodes.find(entry=>entry.members.includes(msg.id)), row=tag("tr","");
+      for(const value of [r.round,(e.firstMs/1000).toFixed(2)+" 秒",(e.lastMs/1000).toFixed(2)+" 秒",e.replies+" 条"]) row.append(tag("td",value));
+      return row;
+    });
+    lookup("baseline").replaceChildren(...rows); lookup("prev").disabled=pos===0; lookup("next").disabled=pos===room.messages.length-1;
+  }
+  select.onchange=()=>{pos=0;render();}; lookup("next").onclick=()=>{pos++;render();}; lookup("prev").onclick=()=>{pos--;render();}; render();
+</script></body></html>

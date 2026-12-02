@@ -1,0 +1,73 @@
+{
+  "start": "2026-12-03T14:20:00+08:00",
+  "deliveries": [
+    {
+      "atMs": 0,
+      "event": {
+        "id": "m1",
+        "type": "message",
+        "source": "群聊/grp-hiking/林默",
+        "text": "助理在吗，帮我们整理一版周日西山徒步的随身物品清单"
+      }
+    },
+    {
+      "atMs": 1800,
+      "event": {
+        "id": "m2",
+        "type": "message",
+        "source": "群聊/grp-hiking/陈可",
+        "text": "哈哈你们昨晚看球了吗，最后那个绝杀太离谱了"
+      }
+    },
+    {
+      "atMs": 3600,
+      "event": {
+        "id": "m3",
+        "type": "message",
+        "source": "群聊/grp-hiking/赵宇",
+        "text": "我补充一下，必带项目里要写清“防滑徒步鞋”和“两升饮用水”",
+        "replyTo": "m1"
+      }
+    },
+    {
+      "atMs": 5500,
+      "event": {
+        "id": "m4",
+        "type": "message",
+        "source": "群聊/grp-hiking/沈晴",
+        "text": "看了看了，我喊得差点把邻居吵醒",
+        "replyTo": "m2"
+      }
+    },
+    {
+      "atMs": 7400,
+      "event": {
+        "id": "m5",
+        "type": "message",
+        "source": "群聊/grp-hiking/陈可",
+        "text": "笑死，下回咱一起找个店看",
+        "replyTo": "m4"
+      }
+    },
+    {
+      "atMs": 9300,
+      "event": {
+        "id": "m6",
+        "type": "message",
+        "source": "群聊/grp-hiking/林默",
+        "text": "好，再加一条“防风外套”，标题直接叫“西山轻装清单”就行",
+        "replyTo": "m3"
+      }
+    },
+    {
+      "atMs": 11200,
+      "event": {
+        "id": "m7",
+        "type": "message",
+        "source": "群聊/grp-hiking/赵宇",
+        "text": "行，这些齐了，麻烦直接发个群里能转发的版本",
+        "replyTo": "m6"
+      }
+    }
+  ]
+}

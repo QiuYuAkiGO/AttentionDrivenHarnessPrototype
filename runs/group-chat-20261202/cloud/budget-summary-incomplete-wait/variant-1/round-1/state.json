@@ -1,0 +1,220 @@
+{
+  "mode" : "BOUNDARY",
+  "provider" : "cloud",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "cooldownRemainingMs" : 0,
+  "asOf" : "2026-12-03T11:05:24.802Z",
+  "elapsedMs" : 24802,
+  "focus" : null,
+  "epoch" : 10,
+  "tasks" : [ {
+    "id" : "m1",
+    "summary" : "助理等下帮我把年会采购预算汇总成一段群公告",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T11:05:00Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 55,
+      "baseUrgency" : 30,
+      "importance" : 55.0,
+      "urgency" : 30.0,
+      "priority" : 42.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T11:05:00Z",
+      "validUntil" : "2026-12-03T12:05:00Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "汇总年会采购预算并拟成群公告"
+    }
+  }, {
+    "id" : "m2",
+    "summary" : "目前确定的是场地押金八千、茶歇三千五，还有物料和奖品那两笔我翻下聊天记录发你",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T11:05:02.100Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 70,
+      "baseUrgency" : 55,
+      "importance" : 70.0,
+      "urgency" : 55.0,
+      "priority" : 62.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T11:05:02.355Z",
+      "validUntil" : "2026-12-03T11:35:02.355Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "等待韩冰提供物料和奖品两笔金额，之后汇总年会采购预算群公告"
+    }
+  }, {
+    "id" : "m3",
+    "summary" : "翻到物料是两千二了，不过奖品报价单刚才供应商说要重发一版",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T11:05:10.400Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 70,
+      "baseUrgency" : 55,
+      "importance" : 70.0,
+      "urgency" : 55.0,
+      "priority" : 62.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T11:05:10.400Z",
+      "validUntil" : "2026-12-03T12:05:10.400Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "奖品金额待新版报价单确认后汇总"
+    }
+  }, {
+    "id" : "m4",
+    "summary" : "那不急，奖品那块金额变动挺大的",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T11:05:12.603Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 35,
+      "baseUrgency" : 20,
+      "importance" : 35.0,
+      "urgency" : 20.0,
+      "priority" : 27.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T11:05:12.735Z",
+      "validUntil" : "2026-12-03T12:05:12.735Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "等待供应商重发奖品报价单后补入预算"
+    }
+  }, {
+    "id" : "m5",
+    "summary" : "嗯，我等新报价发过来把最终数补齐了，再让助理一起出",
+    "isCritical" : false,
+    "status" : "DONE",
+    "receivedAt" : "2026-12-03T11:05:14.800Z",
+    "times" : {
+      "notBefore" : null,
+      "deadline" : null,
+      "expires" : null,
+      "blocksAt" : null
+    },
+    "scores" : {
+      "baseImportance" : 35,
+      "baseUrgency" : 20,
+      "importance" : 35.0,
+      "urgency" : 20.0,
+      "priority" : 27.5,
+      "nudgeCount" : 0,
+      "nudgeBonus" : 0.0,
+      "nudgeSpanMs" : 0
+    },
+    "trend" : {
+      "evaluatedAt" : "2026-12-03T11:05:15.018Z",
+      "validUntil" : "2026-12-03T12:05:15.018Z",
+      "importanceDrift" : 0.0,
+      "urgencyDrift" : 0.0
+    },
+    "progress" : {
+      "committedSteps" : 1,
+      "totalSteps" : 1,
+      "remaining" : "等待供应商新版报价单及奖品最终金额"
+    }
+  } ],
+  "draft" : "",
+  "actions" : [ {
+    "eventId" : "m1",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "收到，韩冰。我这就把年会采购预算汇总成一段群公告，稍后发到群里。",
+    "elapsedMs" : 2355,
+    "at" : "2026-12-03T11:05:02.355Z",
+    "epoch" : 1
+  }, {
+    "eventId" : "m2",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "好的韩冰，收到：场地押金八千、茶歇三千五。物料和奖品两笔等你翻到聊天记录发我，我再一并汇总进年会采购预算公告。",
+    "elapsedMs" : 4386,
+    "at" : "2026-12-03T11:05:04.386Z",
+    "epoch" : 3
+  }, {
+    "eventId" : "m3",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "收到韩冰：物料按两千二记，奖品报价单等供应商重发后再补。目前预算为场地押金八千、茶歇三千五、物料两千二，奖品待定，等新版报价单到了我一并汇总发群公告。",
+    "elapsedMs" : 12735,
+    "at" : "2026-12-03T11:05:12.735Z",
+    "epoch" : 5
+  }, {
+    "eventId" : "m4",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "明白，顾言。奖品金额变动大，我先按待定处理，等供应商新版报价单到了再补进预算公告，其余三项（场地押金八千、茶歇三千五、物料两千二）先照常汇总。",
+    "elapsedMs" : 15018,
+    "at" : "2026-12-03T11:05:15.018Z",
+    "epoch" : 7
+  }, {
+    "eventId" : "m5",
+    "key" : "message",
+    "kind" : "notify",
+    "value" : "好的韩冰，那就等你把新版报价单发过来、补齐奖品最终数，我再把场地押金八千、茶歇三千五、物料两千二和奖品一起汇总成一条群公告发出来。",
+    "elapsedMs" : 16921,
+    "at" : "2026-12-03T11:05:16.921Z",
+    "epoch" : 9
+  } ],
+  "seq" : 46
+}

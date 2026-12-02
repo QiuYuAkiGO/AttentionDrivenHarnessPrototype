@@ -1,0 +1,45 @@
+{
+  "messages": 26,
+  "directQuoteMessages": 7,
+  "targets": {
+    "DONE": 5,
+    "PREFIX": 13,
+    "OBSERVED": 3,
+    "WAIT": 5
+  },
+  "requestsCompleted": 0,
+  "interMessageGapsOver5s": [
+    {
+      "case": "long-pause-dinner-correction",
+      "variant": 1,
+      "group": "grp-dinner-plan",
+      "before": "dn-1",
+      "after": "dn-2",
+      "gapMs": 12000
+    },
+    {
+      "case": "long-pause-dinner-correction",
+      "variant": 1,
+      "group": "grp-dinner-plan",
+      "before": "dn-2",
+      "after": "dn-3",
+      "gapMs": 40000
+    },
+    {
+      "case": "team-lunch-typing-delay",
+      "variant": 1,
+      "group": "grp-design-team",
+      "before": "dl-3",
+      "after": "dl-4",
+      "gapMs": 8800
+    },
+    {
+      "case": "budget-summary-incomplete-wait",
+      "variant": 1,
+      "group": "grp-ops-event",
+      "before": "bg-2",
+      "after": "bg-3",
+      "gapMs": 8300
+    }
+  ]
+}

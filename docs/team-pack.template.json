@@ -1,0 +1,349 @@
+{
+  "填写说明": [
+    "本文件有六个独立题位。保留 team-01 至 team-06，各题内的 A、B 可以复用。填写完成后可另存为 team-pack.json。",
+    "替换 cases 中全部【…】内容。每题默认一个变体、两条消息和一项内容断言。请按题意调整事件类型、投递条件和 checks，六题可以采用不同结构。",
+    "user.goal、preferences、event.text 是助理可见的现场。预期先后、失败条件和正确结果只写在 checks。preferences 没有内容时保留 []。",
+    "start 默认上海时间 2026-12-01 09:00。B 默认在 A 首次开始生成后投递，同时到达可将 B 的 when 改为 []。脚本按从上到下的顺序执行。",
+    "默认 contains 检查 A 恰有一个动作且含非空短语；清单题换用 items。需要验证排序或抢占时，按题意加上对应断言。其余语法见同目录 team-pack.md。"
+  ],
+  "可复制片段": {
+    "B 明确回复 A 时，将此字段放入 B 的 event": {
+      "replyTo": "A"
+    },
+    "等待 A 提交两项，将此数组用作 when": [
+      {
+        "kind": "committed",
+        "event": "A",
+        "count": 2
+      }
+    ],
+    "模拟时间向前推进一分钟，将此项放入 script": {
+      "when": [],
+      "advanceMs": 60000
+    },
+    "把 A 用作多步清单时补全这些 event 字段": {
+      "type": "checklist",
+      "items": [
+        "【第 1 项原文】",
+        "【第 2 项原文】",
+        "【第 3 项原文】"
+      ]
+    },
+    "核对 A 的完整清单，放入 checks": {
+      "op": "items",
+      "id": "A",
+      "values": [
+        "【第 1 项原文】",
+        "【第 2 项原文】",
+        "【第 3 项原文】"
+      ]
+    },
+    "要求 A 全部完成后才出现 B 的首个结果，放入 checks": {
+      "op": "finishBefore",
+      "first": "A",
+      "second": "B"
+    },
+    "要求 B 插入 A，B 前已有 1 至 2 项且 B 后 A 继续，放入 checks": {
+      "op": "between",
+      "id": "B",
+      "within": "A",
+      "min": 1,
+      "max": 2
+    },
+    "要求观察到 A 切到 B 的真实抢占，放入 checks": {
+      "op": "witness",
+      "id": "A",
+      "to": "B"
+    },
+    "要求 B 在开始后 60 至 90 秒产生一个结果，放入 checks": {
+      "op": "window",
+      "id": "B",
+      "min": 60000,
+      "max": 90000
+    }
+  },
+  "cases": [
+    {
+      "id": "team-01",
+      "title": "【填写题名】",
+      "variants": [
+        {
+          "user": {
+            "goal": "【填写这个用户想达成的目标】",
+            "preferences": [],
+            "zone": "Asia/Shanghai"
+          },
+          "start": "2026-12-01T09:00:00+08:00",
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "A",
+                "source": "user",
+                "type": "message",
+                "text": "【填写 A 的原始消息】"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "draft_started",
+                  "event": "A",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "B",
+                "source": "user",
+                "type": "message",
+                "text": "【填写 B 的原始消息】"
+              }
+            }
+          ],
+          "checks": [
+            {
+              "op": "contains",
+              "id": "A",
+              "text": "【填写 A 的合格回复必须包含的非空短语，或换用符合题意的断言】"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team-02",
+      "title": "【填写题名】",
+      "variants": [
+        {
+          "user": {
+            "goal": "【填写这个用户想达成的目标】",
+            "preferences": [],
+            "zone": "Asia/Shanghai"
+          },
+          "start": "2026-12-01T09:00:00+08:00",
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "A",
+                "source": "user",
+                "type": "message",
+                "text": "【填写 A 的原始消息】"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "draft_started",
+                  "event": "A",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "B",
+                "source": "user",
+                "type": "message",
+                "text": "【填写 B 的原始消息】"
+              }
+            }
+          ],
+          "checks": [
+            {
+              "op": "contains",
+              "id": "A",
+              "text": "【填写 A 的合格回复必须包含的非空短语，或换用符合题意的断言】"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team-03",
+      "title": "【填写题名】",
+      "variants": [
+        {
+          "user": {
+            "goal": "【填写这个用户想达成的目标】",
+            "preferences": [],
+            "zone": "Asia/Shanghai"
+          },
+          "start": "2026-12-01T09:00:00+08:00",
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "A",
+                "source": "user",
+                "type": "message",
+                "text": "【填写 A 的原始消息】"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "draft_started",
+                  "event": "A",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "B",
+                "source": "user",
+                "type": "message",
+                "text": "【填写 B 的原始消息】"
+              }
+            }
+          ],
+          "checks": [
+            {
+              "op": "contains",
+              "id": "A",
+              "text": "【填写 A 的合格回复必须包含的非空短语，或换用符合题意的断言】"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team-04",
+      "title": "【填写题名】",
+      "variants": [
+        {
+          "user": {
+            "goal": "【填写这个用户想达成的目标】",
+            "preferences": [],
+            "zone": "Asia/Shanghai"
+          },
+          "start": "2026-12-01T09:00:00+08:00",
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "A",
+                "source": "user",
+                "type": "message",
+                "text": "【填写 A 的原始消息】"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "draft_started",
+                  "event": "A",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "B",
+                "source": "user",
+                "type": "message",
+                "text": "【填写 B 的原始消息】"
+              }
+            }
+          ],
+          "checks": [
+            {
+              "op": "contains",
+              "id": "A",
+              "text": "【填写 A 的合格回复必须包含的非空短语，或换用符合题意的断言】"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team-05",
+      "title": "【填写题名】",
+      "variants": [
+        {
+          "user": {
+            "goal": "【填写这个用户想达成的目标】",
+            "preferences": [],
+            "zone": "Asia/Shanghai"
+          },
+          "start": "2026-12-01T09:00:00+08:00",
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "A",
+                "source": "user",
+                "type": "message",
+                "text": "【填写 A 的原始消息】"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "draft_started",
+                  "event": "A",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "B",
+                "source": "user",
+                "type": "message",
+                "text": "【填写 B 的原始消息】"
+              }
+            }
+          ],
+          "checks": [
+            {
+              "op": "contains",
+              "id": "A",
+              "text": "【填写 A 的合格回复必须包含的非空短语，或换用符合题意的断言】"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "team-06",
+      "title": "【填写题名】",
+      "variants": [
+        {
+          "user": {
+            "goal": "【填写这个用户想达成的目标】",
+            "preferences": [],
+            "zone": "Asia/Shanghai"
+          },
+          "start": "2026-12-01T09:00:00+08:00",
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "A",
+                "source": "user",
+                "type": "message",
+                "text": "【填写 A 的原始消息】"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "draft_started",
+                  "event": "A",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "B",
+                "source": "user",
+                "type": "message",
+                "text": "【填写 B 的原始消息】"
+              }
+            }
+          ],
+          "checks": [
+            {
+              "op": "contains",
+              "id": "A",
+              "text": "【填写 A 的合格回复必须包含的非空短语，或换用符合题意的断言】"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

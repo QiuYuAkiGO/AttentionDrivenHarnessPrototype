@@ -1,0 +1,64 @@
+{
+  "id" : "weekend-chores-cooldown-and-clock-jump",
+  "title" : "周末家务切换冷却期与业务时钟快进不破冷却",
+  "mode" : "BOUNDARY",
+  "provider" : "mock",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "passed" : true,
+  "variants" : [ {
+    "passed" : true,
+    "peakInFlight" : 1,
+    "criticalSwitches" : 0,
+    "cooldownViolations" : 0,
+    "errors" : [ ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "maxPreemptions",
+        "max" : 1
+      },
+      "observed" : {
+        "actual" : 1,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : false,
+    "witnessPassed" : true,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 1,
+    "successfulResumptions" : 1,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "bookshelf-tidy-list",
+      "latencyMs" : 900
+    }, {
+      "id" : "water-shutoff-checklist",
+      "latencyMs" : 1750
+    }, {
+      "id" : "fresh-delivery-pickup",
+      "latencyMs" : 2600
+    }, {
+      "id" : "ac-cleaning-booking",
+      "latencyMs" : 6000
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 1,
+      "bytes" : 3901,
+      "latencyMs" : 50,
+      "wallMs" : 0
+    }, {
+      "queueLength" : 2,
+      "bytes" : 5235,
+      "latencyMs" : 50,
+      "wallMs" : 0
+    }, {
+      "queueLength" : 4,
+      "bytes" : 7105,
+      "latencyMs" : 50,
+      "wallMs" : 1
+    } ],
+    "handoffs" : [ ]
+  } ]
+}

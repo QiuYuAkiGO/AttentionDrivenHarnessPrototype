@@ -1,0 +1,66 @@
+{
+  "id" : "morning-school-run-and-lunch-expiry",
+  "title" : "晨间送学准备与限时拼单过期及闲聊防打断",
+  "mode" : "BOUNDARY",
+  "provider" : "mock",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "passed" : true,
+  "variants" : [ {
+    "passed" : true,
+    "peakInFlight" : 1,
+    "criticalSwitches" : 0,
+    "cooldownViolations" : 0,
+    "errors" : [ ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "maxPreemptions",
+        "max" : 1
+      },
+      "observed" : {
+        "actual" : 1,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : false,
+    "witnessPassed" : true,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 1,
+    "successfulResumptions" : 1,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "school-prep-list",
+      "latencyMs" : 950
+    }, {
+      "id" : "neighbor-pet-chat",
+      "latencyMs" : 5200
+    }, {
+      "id" : "school-bus-gate-change",
+      "latencyMs" : 950
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 1,
+      "bytes" : 4017,
+      "latencyMs" : 50,
+      "wallMs" : 18
+    }, {
+      "queueLength" : 2,
+      "bytes" : 4785,
+      "latencyMs" : 50,
+      "wallMs" : 2
+    }, {
+      "queueLength" : 3,
+      "bytes" : 6018,
+      "latencyMs" : 50,
+      "wallMs" : 4
+    }, {
+      "queueLength" : 4,
+      "bytes" : 6978,
+      "latencyMs" : 50,
+      "wallMs" : 6
+    } ],
+    "handoffs" : [ ]
+  } ]
+}

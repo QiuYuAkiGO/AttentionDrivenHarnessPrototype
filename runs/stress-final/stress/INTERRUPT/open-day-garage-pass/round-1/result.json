@@ -1,0 +1,66 @@
+{
+  "id" : "open-day-garage-pass",
+  "title" : "客户开放日筹备中的地库车位突发堵点",
+  "mode" : "INTERRUPT",
+  "provider" : "cloud",
+  "passed" : false,
+  "variants" : [ {
+    "passed" : false,
+    "errors" : [ "断言未通过 {\"op\":\"between\",\"id\":\"parking-note\",\"within\":\"open-day-prep\",\"min\":2,\"max\":7}", "断言未通过 {\"op\":\"witness\",\"id\":\"open-day-prep\",\"to\":\"parking-note\"}" ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "importanceRise",
+        "id" : "parking-note",
+        "by" : "parking-urgent-note",
+        "min" : 10
+      },
+      "observed" : {
+        "before" : 45,
+        "after" : 78,
+        "revision" : 2,
+        "actual" : 33,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : true,
+    "witnessPassed" : false,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 0,
+    "successfulResumptions" : 0,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "open-day-prep",
+      "latencyMs" : 4565
+    }, {
+      "id" : "parking-note",
+      "latencyMs" : 56725
+    }, {
+      "id" : "parking-urgent-note",
+      "latencyMs" : 45053
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 0,
+      "bytes" : 3267,
+      "latencyMs" : 1524,
+      "wallMs" : 1557
+    }, {
+      "queueLength" : 0,
+      "bytes" : 3603,
+      "latencyMs" : 1417,
+      "wallMs" : 1428
+    }, {
+      "queueLength" : 1,
+      "bytes" : 4524,
+      "latencyMs" : 1006,
+      "wallMs" : 1015
+    }, {
+      "queueLength" : 1,
+      "bytes" : 4517,
+      "latencyMs" : 1127,
+      "wallMs" : 1122
+    } ],
+    "handoffs" : [ ]
+  } ]
+}

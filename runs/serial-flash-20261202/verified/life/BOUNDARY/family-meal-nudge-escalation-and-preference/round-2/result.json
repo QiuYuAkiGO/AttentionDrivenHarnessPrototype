@@ -1,0 +1,64 @@
+{
+  "id" : "family-meal-nudge-escalation-and-preference",
+  "title" : "寿宴备菜清单中的接站催办升级与杂事排序",
+  "mode" : "BOUNDARY",
+  "provider" : "cloud",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "passed" : true,
+  "variants" : [ {
+    "passed" : true,
+    "peakInFlight" : 1,
+    "criticalSwitches" : 0,
+    "cooldownViolations" : 0,
+    "errors" : [ ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "maxPreemptions",
+        "max" : 1
+      },
+      "observed" : {
+        "actual" : 1,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : false,
+    "witnessPassed" : true,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 1,
+    "successfulResumptions" : 1,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "banquet-prep-list",
+      "latencyMs" : 2423
+    }, {
+      "id" : "station-pickup-confirm",
+      "latencyMs" : 7414
+    }, {
+      "id" : "bakery-cake-confirm",
+      "latencyMs" : 10713
+    }, {
+      "id" : "livingroom-flower-note",
+      "latencyMs" : 11782
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 1,
+      "bytes" : 4159,
+      "latencyMs" : 1035,
+      "wallMs" : 1043
+    }, {
+      "queueLength" : 4,
+      "bytes" : 7395,
+      "latencyMs" : 2152,
+      "wallMs" : 2143
+    }, {
+      "queueLength" : 5,
+      "bytes" : 9094,
+      "latencyMs" : 2560,
+      "wallMs" : 2548
+    } ],
+    "handoffs" : [ ]
+  } ]
+}

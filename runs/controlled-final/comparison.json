@@ -1,0 +1,174 @@
+{
+  "recording" : "runs/formal-v3/public/BOUNDARY/desk/round-1/variant-1/trace.jsonl",
+  "results" : [ {
+    "mode" : "BOUNDARY",
+    "sourceProvider" : "cloud",
+    "sourceTraceSha256" : "7542f823a8fe999aec6ce88f125b355d1a2e7db516aab12d621337793cb79476",
+    "scoreScheduleMatched" : true,
+    "comparable" : true,
+    "missing" : [ ],
+    "scoreReadyMs" : {
+      "chat/1" : 7694,
+      "list/1" : 2057,
+      "meet/1" : 2085
+    },
+    "switches" : [ {
+      "from" : "list",
+      "to" : "meet",
+      "switchedAtMs" : 8870,
+      "draft" : false,
+      "firstUsefulAtMs" : 11039
+    } ],
+    "discardedCharacters" : 0,
+    "actions" : [ {
+      "eventId" : "list",
+      "key" : "item:0",
+      "kind" : "append",
+      "value" : "核对车次",
+      "elapsedMs" : 4547,
+      "at" : "2026-12-01T01:00:04.547Z",
+      "epoch" : 1
+    }, {
+      "eventId" : "list",
+      "key" : "item:1",
+      "kind" : "append",
+      "value" : "整理车票",
+      "elapsedMs" : 7085,
+      "at" : "2026-12-01T01:00:07.085Z",
+      "epoch" : 1
+    }, {
+      "eventId" : "list",
+      "key" : "item:2",
+      "kind" : "append",
+      "value" : "确认站台",
+      "elapsedMs" : 8870,
+      "at" : "2026-12-01T01:08:08.870Z",
+      "epoch" : 1
+    }, {
+      "eventId" : "meet",
+      "key" : "message",
+      "kind" : "notify",
+      "value" : "提醒：请按时参加项目例会。",
+      "elapsedMs" : 11039,
+      "at" : "2026-12-01T01:08:11.039Z",
+      "epoch" : 3
+    }, {
+      "eventId" : "list",
+      "key" : "item:3",
+      "kind" : "append",
+      "value" : "记录酒店",
+      "elapsedMs" : 13187,
+      "at" : "2026-12-01T01:08:13.187Z",
+      "epoch" : 5
+    }, {
+      "eventId" : "list",
+      "key" : "item:4",
+      "kind" : "append",
+      "value" : "检查证件",
+      "elapsedMs" : 15109,
+      "at" : "2026-12-01T01:08:15.109Z",
+      "epoch" : 5
+    }, {
+      "eventId" : "list",
+      "key" : "item:5",
+      "kind" : "append",
+      "value" : "准备雨具",
+      "elapsedMs" : 16977,
+      "at" : "2026-12-01T01:08:16.977Z",
+      "epoch" : 5
+    }, {
+      "eventId" : "chat",
+      "key" : "message",
+      "kind" : "notify",
+      "value" : "提醒：您有一条背景消息“随手分享一张窗外的照片”，可以稍后处理。",
+      "elapsedMs" : 18731,
+      "at" : "2026-12-01T01:08:18.731Z",
+      "epoch" : 7
+    } ]
+  }, {
+    "mode" : "INTERRUPT",
+    "sourceProvider" : "cloud",
+    "sourceTraceSha256" : "7542f823a8fe999aec6ce88f125b355d1a2e7db516aab12d621337793cb79476",
+    "scoreScheduleMatched" : true,
+    "comparable" : true,
+    "missing" : [ ],
+    "scoreReadyMs" : {
+      "chat/1" : 7694,
+      "list/1" : 2057,
+      "meet/1" : 2085
+    },
+    "switches" : [ {
+      "from" : "list",
+      "to" : "meet",
+      "switchedAtMs" : 8306,
+      "draft" : true,
+      "firstUsefulAtMs" : 10475
+    } ],
+    "discardedCharacters" : 36,
+    "actions" : [ {
+      "eventId" : "list",
+      "key" : "item:0",
+      "kind" : "append",
+      "value" : "核对车次",
+      "elapsedMs" : 4547,
+      "at" : "2026-12-01T01:00:04.547Z",
+      "epoch" : 1
+    }, {
+      "eventId" : "list",
+      "key" : "item:1",
+      "kind" : "append",
+      "value" : "整理车票",
+      "elapsedMs" : 7085,
+      "at" : "2026-12-01T01:00:07.085Z",
+      "epoch" : 1
+    }, {
+      "eventId" : "meet",
+      "key" : "message",
+      "kind" : "notify",
+      "value" : "提醒：请按时参加项目例会。",
+      "elapsedMs" : 10475,
+      "at" : "2026-12-01T01:08:10.475Z",
+      "epoch" : 3
+    }, {
+      "eventId" : "list",
+      "key" : "item:2",
+      "kind" : "append",
+      "value" : "确认站台",
+      "elapsedMs" : 12260,
+      "at" : "2026-12-01T01:08:12.260Z",
+      "epoch" : 5
+    }, {
+      "eventId" : "list",
+      "key" : "item:3",
+      "kind" : "append",
+      "value" : "记录酒店",
+      "elapsedMs" : 14408,
+      "at" : "2026-12-01T01:08:14.408Z",
+      "epoch" : 5
+    }, {
+      "eventId" : "list",
+      "key" : "item:4",
+      "kind" : "append",
+      "value" : "检查证件",
+      "elapsedMs" : 16330,
+      "at" : "2026-12-01T01:08:16.330Z",
+      "epoch" : 5
+    }, {
+      "eventId" : "list",
+      "key" : "item:5",
+      "kind" : "append",
+      "value" : "准备雨具",
+      "elapsedMs" : 18198,
+      "at" : "2026-12-01T01:08:18.198Z",
+      "epoch" : 5
+    }, {
+      "eventId" : "chat",
+      "key" : "message",
+      "kind" : "notify",
+      "value" : "提醒：您有一条背景消息“随手分享一张窗外的照片”，可以稍后处理。",
+      "elapsedMs" : 19952,
+      "at" : "2026-12-01T01:08:19.952Z",
+      "epoch" : 7
+    } ]
+  } ]
+}

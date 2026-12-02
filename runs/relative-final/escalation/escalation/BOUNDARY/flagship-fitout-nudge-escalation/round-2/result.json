@@ -1,0 +1,132 @@
+{
+  "id" : "flagship-fitout-nudge-escalation",
+  "title" : "旗舰店筹建多次催办确认单升级处理",
+  "mode" : "BOUNDARY",
+  "provider" : "cloud",
+  "profile" : "production",
+  "holdMs" : 120000,
+  "passed" : true,
+  "variants" : [ {
+    "passed" : true,
+    "errors" : [ ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "contenders",
+        "ids" : [ "launch-prep-checklist", "fitout-access-confirm", "opening-poster-review", "member-preview-roster", "kol-visit-schedule" ],
+        "min" : 4
+      },
+      "observed" : {
+        "actual" : 5,
+        "idsAtPeak" : [ "launch-prep-checklist", "fitout-access-confirm", "opening-poster-review", "member-preview-roster", "kol-visit-schedule" ],
+        "passed" : true
+      }
+    }, {
+      "check" : {
+        "op" : "nudges",
+        "id" : "fitout-access-confirm",
+        "count" : 3
+      },
+      "observed" : {
+        "actual" : 3,
+        "triggers" : [ "fitout-nudge-1", "fitout-nudge-2", "fitout-nudge-3" ],
+        "passed" : true
+      }
+    }, {
+      "check" : {
+        "op" : "maxPreemptions",
+        "max" : 1
+      },
+      "observed" : {
+        "actual" : 1,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : false,
+    "witnessPassed" : true,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 1,
+    "successfulResumptions" : 1,
+    "discardedCharacters" : 0,
+    "firstUseful" : [ {
+      "id" : "launch-prep-checklist",
+      "latencyMs" : 3497
+    }, {
+      "id" : "fitout-access-confirm",
+      "latencyMs" : 7429
+    }, {
+      "id" : "opening-poster-review",
+      "latencyMs" : 21698
+    }, {
+      "id" : "member-preview-roster",
+      "latencyMs" : 19366
+    }, {
+      "id" : "kol-visit-schedule",
+      "latencyMs" : 23938
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 0,
+      "bytes" : 3938,
+      "latencyMs" : 821,
+      "wallMs" : 846
+    }, {
+      "queueLength" : 2,
+      "bytes" : 5218,
+      "latencyMs" : 899,
+      "wallMs" : 926
+    }, {
+      "queueLength" : 3,
+      "bytes" : 5595,
+      "latencyMs" : 947,
+      "wallMs" : 951
+    }, {
+      "queueLength" : 0,
+      "bytes" : 4480,
+      "latencyMs" : 1102,
+      "wallMs" : 1108
+    }, {
+      "queueLength" : 1,
+      "bytes" : 4856,
+      "latencyMs" : 1132,
+      "wallMs" : 1147
+    }, {
+      "queueLength" : 4,
+      "bytes" : 6778,
+      "latencyMs" : 899,
+      "wallMs" : 915
+    }, {
+      "queueLength" : 6,
+      "bytes" : 7539,
+      "latencyMs" : 1022,
+      "wallMs" : 1029
+    }, {
+      "queueLength" : 5,
+      "bytes" : 7160,
+      "latencyMs" : 1022,
+      "wallMs" : 1037
+    }, {
+      "queueLength" : 4,
+      "bytes" : 6603,
+      "latencyMs" : 1147,
+      "wallMs" : 1161
+    }, {
+      "queueLength" : 6,
+      "bytes" : 7370,
+      "latencyMs" : 1179,
+      "wallMs" : 1192
+    }, {
+      "queueLength" : 5,
+      "bytes" : 7012,
+      "latencyMs" : 1213,
+      "wallMs" : 1202
+    } ],
+    "handoffs" : [ {
+      "from" : "launch-prep-checklist",
+      "to" : "fitout-access-confirm",
+      "leadToDispatchMs" : 1046,
+      "switchToDispatchMicros" : 3589,
+      "leadToUsefulMs" : 3992
+    } ]
+  } ]
+}

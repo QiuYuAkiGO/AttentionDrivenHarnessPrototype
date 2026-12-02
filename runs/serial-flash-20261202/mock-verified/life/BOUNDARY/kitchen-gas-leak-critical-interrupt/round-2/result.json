@@ -1,0 +1,59 @@
+{
+  "id" : "kitchen-gas-leak-critical-interrupt",
+  "title" : "极端场景：厨房燃气泄漏危急抢占与冷却期防次生打断",
+  "mode" : "BOUNDARY",
+  "provider" : "mock",
+  "profile" : "serial",
+  "holdMs" : 30000,
+  "passed" : true,
+  "variants" : [ {
+    "passed" : true,
+    "peakInFlight" : 1,
+    "criticalSwitches" : 1,
+    "cooldownViolations" : 0,
+    "errors" : [ ],
+    "measurements" : [ {
+      "check" : {
+        "op" : "maxPreemptions",
+        "max" : 1
+      },
+      "observed" : {
+        "actual" : 1,
+        "passed" : true
+      }
+    } ],
+    "witnessRequired" : false,
+    "witnessPassed" : true,
+    "duplicates" : 0,
+    "staleCommits" : 0,
+    "crossTask" : 0,
+    "preemptions" : 1,
+    "successfulResumptions" : 1,
+    "discardedCharacters" : 39,
+    "firstUseful" : [ {
+      "id" : "moving-pack-checklist",
+      "latencyMs" : 900
+    }, {
+      "id" : "gas-leak-emergency",
+      "latencyMs" : 850
+    }, {
+      "id" : "passport-courier-urgent",
+      "latencyMs" : 2600
+    }, {
+      "id" : "friend-dinner-poll",
+      "latencyMs" : 6850
+    } ],
+    "scoreSamples" : [ {
+      "queueLength" : 1,
+      "bytes" : 3936,
+      "latencyMs" : 50,
+      "wallMs" : 1
+    }, {
+      "queueLength" : 4,
+      "bytes" : 6890,
+      "latencyMs" : 50,
+      "wallMs" : 1
+    } ],
+    "handoffs" : [ ]
+  } ]
+}

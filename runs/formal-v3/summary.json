@@ -1,0 +1,109 @@
+{
+  "provider" : "cloud",
+  "status" : "部分验收",
+  "formalPassed" : false,
+  "run" : 72,
+  "passed" : 72,
+  "planned" : 108,
+  "groups" : [ {
+    "group" : "public",
+    "mode" : "BOUNDARY",
+    "passed" : 18,
+    "run" : 18,
+    "required" : 18,
+    "gate" : true,
+    "witnessRuns" : 3,
+    "witnessPassed" : true
+  }, {
+    "group" : "public",
+    "mode" : "INTERRUPT",
+    "passed" : 18,
+    "run" : 18,
+    "required" : 18,
+    "gate" : true,
+    "witnessRuns" : 3,
+    "witnessPassed" : true
+  }, {
+    "group" : "generated",
+    "mode" : "BOUNDARY",
+    "passed" : 18,
+    "run" : 18,
+    "required" : 18,
+    "gate" : true,
+    "witnessRuns" : 0,
+    "witnessPassed" : true
+  }, {
+    "group" : "generated",
+    "mode" : "INTERRUPT",
+    "passed" : 18,
+    "run" : 18,
+    "required" : 18,
+    "gate" : true,
+    "witnessRuns" : 0,
+    "witnessPassed" : true
+  }, {
+    "group" : "team",
+    "mode" : "BOUNDARY",
+    "passed" : 0,
+    "run" : 0,
+    "required" : 18,
+    "gate" : false,
+    "witnessRuns" : 0,
+    "witnessPassed" : true
+  }, {
+    "group" : "team",
+    "mode" : "INTERRUPT",
+    "passed" : 0,
+    "run" : 0,
+    "required" : 18,
+    "gate" : false,
+    "witnessRuns" : 0,
+    "witnessPassed" : true
+  } ],
+  "counters" : {
+    "crossTask" : 0,
+    "discardedCharacters" : 157,
+    "duplicates" : 0,
+    "preemptions" : 25,
+    "staleCommits" : 0,
+    "successfulResumptions" : 25
+  },
+  "firstUsefulMedianMs" : 5575,
+  "firstUsefulP95Ms" : 15732,
+  "scoreByQueue" : [ {
+    "queueLength" : 0,
+    "samples" : 108,
+    "medianInputBytes" : 2988,
+    "medianScoreMs" : 1148
+  }, {
+    "queueLength" : 1,
+    "samples" : 72,
+    "medianInputBytes" : 3208,
+    "medianScoreMs" : 1156
+  }, {
+    "queueLength" : 2,
+    "samples" : 18,
+    "medianInputBytes" : 3727,
+    "medianScoreMs" : 1175
+  } ],
+  "failures" : [ ],
+  "byMode" : [ {
+    "mode" : "BOUNDARY",
+    "firstUsefulMedianMs" : 5782,
+    "leadToDispatchMedianMs" : 1338,
+    "leadToUsefulMedianMs" : 3660,
+    "handoffs" : 12,
+    "preemptions" : 12,
+    "successfulResumptions" : 12,
+    "discardedCharacters" : 0
+  }, {
+    "mode" : "INTERRUPT",
+    "firstUsefulMedianMs" : 5251,
+    "leadToDispatchMedianMs" : 0,
+    "leadToUsefulMedianMs" : 2359,
+    "handoffs" : 13,
+    "preemptions" : 13,
+    "successfulResumptions" : 13,
+    "discardedCharacters" : 157
+  } ]
+}

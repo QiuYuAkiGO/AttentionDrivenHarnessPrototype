@@ -1,0 +1,61 @@
+{
+  "messages": {
+    "m1": {
+      "atMs": 0,
+      "groupId": "grp-design-team",
+      "id": "dl-1",
+      "sender": "许诺",
+      "text": "小助手帮忙拟一段周五部门聚餐的群内征集文案"
+    },
+    "m2": {
+      "atMs": 1900,
+      "groupId": "grp-design-team",
+      "id": "dl-2",
+      "sender": "许诺",
+      "text": "先列两个候选，粤菜或者日料"
+    },
+    "m3": {
+      "atMs": 3400,
+      "groupId": "grp-design-team",
+      "id": "dl-3",
+      "sender": "唐宁",
+      "text": "等下，我问问实习生有没有忌口"
+    },
+    "m4": {
+      "atMs": 12200,
+      "groupId": "grp-design-team",
+      "id": "dl-4",
+      "sender": "唐宁",
+      "text": "问到了，有两位不吃生冷，把日料换成“清汤火锅”吧"
+    },
+    "m5": {
+      "atMs": 14100,
+      "groupId": "grp-design-team",
+      "id": "dl-5",
+      "sender": "许诺",
+      "text": "收到，那结尾加上“今晚六点前接龙”，辛苦助理出稿"
+    }
+  },
+  "checks": [
+    {
+      "op": "groupEpisode",
+      "groupId": "grp-design-team",
+      "members": [
+        "dl-1",
+        "dl-2",
+        "dl-3",
+        "dl-4",
+        "dl-5"
+      ],
+      "status": "DONE",
+      "mustContain": [
+        "粤菜",
+        "清汤火锅",
+        "今晚六点前接龙"
+      ],
+      "mustOmit": [
+        "日料"
+      ]
+    }
+  ]
+}

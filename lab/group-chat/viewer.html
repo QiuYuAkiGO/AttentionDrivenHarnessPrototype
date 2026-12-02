@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>群聊观察台 · Attention Harness</title>
+  <style><!--STYLES--></style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span><h1>群聊观察台</h1></div>
+  <nav aria-label="观察方式"><button id="toReview" aria-pressed="true">实验回放</button><button id="toLive" aria-pressed="false">自由群聊</button></nav>
+  <span class="project">Attention Harness</span>
+</header>
+<main id="review">
+  <aside class="catalog">
+    <label for="provider">运行来源</label><select id="provider"></select>
+    <h2>对话记录</h2><div id="cases" class="case-list"></div>
+    <div id="totals" class="totals"></div>
+  </aside>
+  <section class="conversation">
+    <div class="head-row"><h2 id="sceneTitle"></h2><select id="round" aria-label="选择回放轮次"></select></div>
+    <p class="meta" id="sceneMeta"></p>
+    <div class="transport">
+      <div class="transport-line"><button id="play" class="primary">播放</button><button id="step">下一条</button><label class="compact">速度 <select id="speed"><option value="1">1×</option><option value="4" selected>4×</option><option value="12">12×</option></select></label><output id="position"></output></div>
+      <input type="range" id="scrub" aria-label="时间轴，毫秒" min="0" step="1">
+      <div class="toggles"><label><input type="checkbox" id="showWork" checked> 执行请求</label><label><input type="checkbox" id="showScore"> 评分请求</label></div>
+    </div>
+    <ol id="timeline" class="timeline" aria-label="群聊和模型的实际动作"></ol>
+  </section>
+  <aside class="analysis">
+    <h2>经历核对</h2><p class="subtitle">逐段对照 Antigravity 的标注与已提交回执。</p>
+    <div id="episodes"></div>
+    <details class="method"><summary>怎样读这份记录</summary><p>开工取执行请求发出时刻，发言取回执提交时刻。原文是该执行请求里的主消息及关联更新。历史回执可能携带此前提到的内容。</p><p>离线标注用于核对经历边界。指定字串按原样匹配，同义表达和在否定句里提到旧值需要结合原文判断。</p></details>
+  </aside>
+</main>
+<main id="live" hidden>
+  <aside class="catalog">
+    <h2>自由群聊</h2><p class="subtitle" id="liveProvider"></p>
+    <form id="newGroup"><label for="room">群名</label><input id="room" value="临时讨论群" required maxlength="80"><button class="primary">开始新群聊</button></form>
+    <button id="download" hidden>导出逐条记录</button>
+    <p id="liveStatus" class="subtitle" role="status"></p>
+  </aside>
+  <section class="conversation">
+    <div class="head-row"><h2 id="liveTitle">群内对话</h2></div>
+    <ol id="liveTimeline" class="timeline" aria-label="实时群聊记录"></ol>
+  </section>
+  <aside class="analysis">
+    <h2>群成员发言</h2>
+    <form id="compose"><label for="sender">发言人</label><input id="sender" value="群成员" required maxlength="80">
+      <label for="quote">引用</label><select id="quote"><option value="">直接发言</option></select>
+      <label for="message">消息</label><textarea id="message" required rows="5" placeholder="输入一条群消息"></textarea>
+      <button id="send" class="primary" disabled>发送</button></form>
+  </aside>
+</main>
+<script id="observations" type="application/json"><!--OBSERVATIONS--></script>
+<script><!--SCRIPTS--></script>
+</body></html>

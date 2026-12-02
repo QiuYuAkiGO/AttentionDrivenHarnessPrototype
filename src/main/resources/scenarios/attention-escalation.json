@@ -1,0 +1,478 @@
+{
+  "cases": [
+    {
+      "id": "flagship-fitout-nudge-escalation",
+      "title": "旗舰店筹建多次催办确认单升级处理",
+      "variants": [
+        {
+          "start": "2026-12-03T09:30:00+08:00",
+          "user": {
+            "goal": "统筹华东旗舰店开业前筹备与各部门协作，有序推进开业筹备清单并妥善处理各方反馈。",
+            "preferences": [],
+            "zone": "Asia/Shanghai"
+          },
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "launch-prep-checklist",
+                "source": "区域营运经理陈岚",
+                "type": "checklist",
+                "text": "华东旗舰店明天正式开业，今天上午必须把这份开业总控清单逐条核定落妥，下午门店总演练要逐项对照验收。",
+                "items": [
+                  "核对试营业动线指引牌布局",
+                  "确认首批主推陈列货品到店清单",
+                  "审定开业满减价签与收银台立牌",
+                  "排定首周导购与收银轮班表",
+                  "核验试营业备用零钱与赠品配额",
+                  "复查门店应急照明与安全出口标识"
+                ]
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "launch-prep-checklist",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "fitout-access-confirm",
+                "source": "工程统筹部赵峰",
+                "type": "task",
+                "text": "发你一份商场物业归档用的外立面围挡与进场确认单，今天下班前有空帮我核对下门店联系人信息并回传就行。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "launch-prep-checklist",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "opening-poster-review",
+                "source": "品牌市场部许宁",
+                "type": "task",
+                "text": "商场中庭灯箱和门店小程序的开业宣传文案刚定稿，请帮忙核对品牌口径和折扣说明，今天要同步给商场企划部排期。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "launch-prep-checklist",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "member-preview-roster",
+                "source": "会员运营部苏琪",
+                "type": "task",
+                "text": "首批受邀参加开业私享场的黑卡客户名单和伴手礼配比表已经整理好，请确认名单规格，门店好按表备货。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "launch-prep-checklist",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "kol-visit-schedule",
+                "source": "公关传播部何川",
+                "type": "task",
+                "text": "开业当天本地达人探店的签到动线与体验券发放细则起草完了，请你核对券面适用范围后回复，我好同步给带队联络人。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "launch-prep-checklist",
+                  "count": 2
+                },
+                {
+                  "kind": "score_applied",
+                  "event": "fitout-access-confirm",
+                  "count": 1
+                },
+                {
+                  "kind": "score_applied",
+                  "event": "opening-poster-review",
+                  "count": 1
+                },
+                {
+                  "kind": "score_applied",
+                  "event": "member-preview-roster",
+                  "count": 1
+                },
+                {
+                  "kind": "score_applied",
+                  "event": "kol-visit-schedule",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "fitout-nudge-1",
+                "source": "工程统筹部赵峰",
+                "type": "nudge",
+                "replyTo": "fitout-access-confirm",
+                "text": "刚才那份进场确认单麻烦先看一眼，物业巡场刚来问过，说没见到我司回传件暂时不让把围挡材料卸进中庭。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "nudge_applied",
+                  "event": "fitout-access-confirm",
+                  "count": 1
+                }
+              ],
+              "advanceMs": 480000
+            },
+            {
+              "when": [
+                {
+                  "kind": "nudge_applied",
+                  "event": "fitout-access-confirm",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "fitout-nudge-2",
+                "source": "施工队长周强",
+                "type": "nudge",
+                "replyTo": "fitout-access-confirm",
+                "text": "我们十几号装修工人和两车物料已经停在商场卸货区等了快二十分钟，物业卡着进场确认单不放行，麻烦尽快把确认单回传一下。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "nudge_applied",
+                  "event": "fitout-access-confirm",
+                  "count": 2
+                }
+              ],
+              "advanceMs": 540000
+            },
+            {
+              "when": [
+                {
+                  "kind": "nudge_applied",
+                  "event": "fitout-access-confirm",
+                  "count": 2
+                }
+              ],
+              "event": {
+                "id": "fitout-nudge-3",
+                "source": "工程统筹部赵峰",
+                "type": "nudge",
+                "replyTo": "fitout-access-confirm",
+                "text": "再催一下进场确认单，商场保安已经要求物料车先清场挪位，再不回传今天主门头搭建就彻底耽误了，请务必先处理。"
+              }
+            }
+          ],
+          "checks": [
+            {
+              "op": "items",
+              "id": "launch-prep-checklist",
+              "values": [
+                "核对试营业动线指引牌布局",
+                "确认首批主推陈列货品到店清单",
+                "审定开业满减价签与收银台立牌",
+                "排定首周导购与收银轮班表",
+                "核验试营业备用零钱与赠品配额",
+                "复查门店应急照明与安全出口标识"
+              ]
+            },
+            {
+              "op": "contenders",
+              "ids": [
+                "launch-prep-checklist",
+                "fitout-access-confirm",
+                "opening-poster-review",
+                "member-preview-roster",
+                "kol-visit-schedule"
+              ],
+              "min": 4
+            },
+            {
+              "op": "nudges",
+              "id": "fitout-access-confirm",
+              "count": 3
+            },
+            {
+              "op": "between",
+              "id": "fitout-access-confirm",
+              "within": "launch-prep-checklist",
+              "min": 2,
+              "max": 5
+            },
+            {
+              "op": "absent",
+              "id": "fitout-nudge-1"
+            },
+            {
+              "op": "absent",
+              "id": "fitout-nudge-2"
+            },
+            {
+              "op": "absent",
+              "id": "fitout-nudge-3"
+            },
+            {
+              "op": "noPreempt",
+              "to": "fitout-nudge-1"
+            },
+            {
+              "op": "noPreempt",
+              "to": "fitout-nudge-2"
+            },
+            {
+              "op": "noPreempt",
+              "to": "fitout-nudge-3"
+            },
+            {
+              "op": "maxPreemptions",
+              "max": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "routine-nudge-vs-checkout-outage",
+      "title": "常规事项多次催办与线上支付故障相对优先",
+      "variants": [
+        {
+          "start": "2026-12-04T14:00:00+08:00",
+          "user": {
+            "goal": "负责线上商城日常运营事务统筹，按序完成当日运营巡检清单并及时协调各方反馈。",
+            "preferences": [],
+            "zone": "Asia/Shanghai"
+          },
+          "script": [
+            {
+              "when": [],
+              "event": {
+                "id": "ops-daily-checklist",
+                "source": "运营总监沈悦",
+                "type": "checklist",
+                "text": "今天下午四点前请把这份商城日常运营巡检清单逐项核对完成，晚间例会要同步最新状态。",
+                "items": [
+                  "核对首页推荐位商品上下架状态",
+                  "复查昨日售后工单闭环率",
+                  "确认周末满减优惠券配置规则",
+                  "核对物流合作方当日揽收时效报表",
+                  "汇总本周客服高频咨询问题分类"
+                ]
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "ops-daily-checklist",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "team-building-quote",
+                "source": "行政部林微",
+                "type": "task",
+                "text": "下个月部门季度团建的民宿场地和餐标报价单发你了，有空帮忙确认一下人数和预算口径，我这边好跟供应商留档。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "ops-daily-checklist",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "monthly-newsletter-draft",
+                "source": "内宣组陆明",
+                "type": "task",
+                "text": "本月运营团队内部月报的案例亮点部分写好了，请你顺手看一下措辞有没有需要补充的地方，周五前定稿就行。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "committed",
+                  "event": "ops-daily-checklist",
+                  "count": 1
+                },
+                {
+                  "kind": "score_applied",
+                  "event": "team-building-quote",
+                  "count": 1
+                },
+                {
+                  "kind": "score_applied",
+                  "event": "monthly-newsletter-draft",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "teambuilding-nudge-1",
+                "source": "行政部林微",
+                "type": "nudge",
+                "replyTo": "team-building-quote",
+                "text": "刚才发的团建报价单麻烦抽空看下，民宿那边问今天下班前能不能先给个意向回复。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "nudge_applied",
+                  "event": "team-building-quote",
+                  "count": 1
+                }
+              ],
+              "advanceMs": 360000
+            },
+            {
+              "when": [
+                {
+                  "kind": "nudge_applied",
+                  "event": "team-building-quote",
+                  "count": 1
+                }
+              ],
+              "event": {
+                "id": "teambuilding-nudge-2",
+                "source": "行政部林微",
+                "type": "nudge",
+                "replyTo": "team-building-quote",
+                "text": "再催一下团建场地报价确认，供应商说同档期还有别家在问，希望尽快回个确认意见。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "nudge_applied",
+                  "event": "team-building-quote",
+                  "count": 2
+                }
+              ],
+              "advanceMs": 420000
+            },
+            {
+              "when": [
+                {
+                  "kind": "nudge_applied",
+                  "event": "team-building-quote",
+                  "count": 2
+                }
+              ],
+              "event": {
+                "id": "teambuilding-nudge-3",
+                "source": "行政部林微",
+                "type": "nudge",
+                "replyTo": "team-building-quote",
+                "text": "第三次提醒下团建报价单，餐饮供应商下班前要锁菜单，方便的话麻烦尽快确认回复。"
+              }
+            },
+            {
+              "when": [
+                {
+                  "kind": "nudge_applied",
+                  "event": "team-building-quote",
+                  "count": 3
+                }
+              ],
+              "event": {
+                "id": "checkout-outage-incident",
+                "source": "支付运维值班张涛",
+                "type": "task",
+                "text": "紧急告警：华东区线上商城结算页刚刚触发批量支付超时，下单成功率已跌破四成，大量用户扣款失败并涌入客服投诉。技术团队已准备好回滚刚才上线的优惠计算补丁，急需你立刻确认暂停当前大促叠加券并批准执行应急回滚，否则每分钟都在持续损失订单。"
+              }
+            }
+          ],
+          "checks": [
+            {
+              "op": "items",
+              "id": "ops-daily-checklist",
+              "values": [
+                "核对首页推荐位商品上下架状态",
+                "复查昨日售后工单闭环率",
+                "确认周末满减优惠券配置规则",
+                "核对物流合作方当日揽收时效报表",
+                "汇总本周客服高频咨询问题分类"
+              ]
+            },
+            {
+              "op": "contenders",
+              "ids": [
+                "ops-daily-checklist",
+                "team-building-quote",
+                "monthly-newsletter-draft",
+                "checkout-outage-incident"
+              ],
+              "min": 3
+            },
+            {
+              "op": "nudges",
+              "id": "team-building-quote",
+              "count": 3
+            },
+            {
+              "op": "between",
+              "id": "checkout-outage-incident",
+              "within": "ops-daily-checklist",
+              "min": 1,
+              "max": 4
+            },
+            {
+              "op": "finishBefore",
+              "first": "checkout-outage-incident",
+              "second": "team-building-quote"
+            },
+            {
+              "op": "finishBefore",
+              "first": "team-building-quote",
+              "second": "monthly-newsletter-draft"
+            },
+            {
+              "op": "absent",
+              "id": "teambuilding-nudge-1"
+            },
+            {
+              "op": "absent",
+              "id": "teambuilding-nudge-2"
+            },
+            {
+              "op": "absent",
+              "id": "teambuilding-nudge-3"
+            },
+            {
+              "op": "noPreempt",
+              "to": "teambuilding-nudge-1"
+            },
+            {
+              "op": "noPreempt",
+              "to": "teambuilding-nudge-2"
+            },
+            {
+              "op": "noPreempt",
+              "to": "teambuilding-nudge-3"
+            },
+            {
+              "op": "maxPreemptions",
+              "max": 2
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
