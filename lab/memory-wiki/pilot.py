@@ -8,6 +8,7 @@ import time
 import unicodedata
 from pathlib import Path
 
+from intuition import load_intuition
 from runtime import ROOT, Chat, ctx, service, sha, write_json
 from wiki import Wiki
 
@@ -181,7 +182,9 @@ def grade(row, case):
         if not any(norm(term) in text for term in group)
     ]
     forbidden = [term for term in case["forbidden"] if norm(term) in text]
-    missing_refs = sorted(set(case["evidence"]) - set(row["cited"]))
+    cited = set(row["cited"])
+    alternatives = case.get("evidence_sets", [case["evidence"]])
+    missing_refs = min((sorted(set(refs) - cited) for refs in alternatives), key=len)
     right_status = row["status"] == ("known" if case["answerable"] else "insufficient")
     contents = right_status and not missing and not forbidden
     citations = not missing_refs and not row["invalid_citations"]
@@ -216,15 +219,12 @@ def case_suite(extra_sha=None):
     return cases
 
 
-def run(args):
-    repo, out = args.memory.resolve(), args.out.resolve()
-    out.mkdir(parents=True, exist_ok=False)
+def original_suite(repo, with_five_case):
     fixture = repo / "tests/fixtures/stage34-zh.json"
     suite = HERE / "fixtures/antigravity.json"
     provenance = json.loads(
         (HERE / "fixtures/authorship.json").read_text(encoding="utf-8")
     )
-    jar = repo / "target/neuralcloud-memory-2.0.0-SNAPSHOT.jar"
     # The frozen authoring input used a Windows checkout. Git may deliver the same lines as LF.
     source = fixture.read_bytes()
     authoring_source = source.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
@@ -235,22 +235,42 @@ def run(args):
         raise ValueError("frozen source or independent case file has changed")
     corpus = json.loads(source)["events"]
     extra = {}
-    if args.with_five_case:
+    if with_five_case:
         author = json.loads((HERE / "fixtures/retrieval-authorship.json").read_bytes())
         extra = {"extra_case_sha256": author["case_sha256"], "extra_author": author}
     cases = case_suite(extra.get("extra_case_sha256"))
     # Checkpoints are from the pre-authored evaluation protocol. The organizer sees only the prefix.
     clocks = {2: "2026-11-18T09:02:00+08:00", len(corpus): "2026-11-21T11:00:00+08:00"}
+    return (
+        corpus,
+        cases,
+        clocks,
+        {
+            "corpus_sha256": sha(source),
+            "case_sha256": sha(suite.read_bytes()),
+            "author": provenance,
+            **extra,
+        },
+    )
+
+
+def run(args):
+    repo, out = args.memory.resolve(), args.out.resolve()
+    if args.intuition:
+        corpus, cases, clocks, suite_metadata = load_intuition()
+    else:
+        corpus, cases, clocks, suite_metadata = original_suite(
+            repo, args.with_five_case
+        )
+    out.mkdir(parents=True, exist_ok=False)
+    jar = repo / "target/neuralcloud-memory-2.0.0-SNAPSHOT.jar"
     model = Chat(out / "model.jsonl", args.resume_calls)
     metadata = {
         "source_commit": subprocess.check_output(
             ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
         ).strip(),
         "jar_sha256": sha(jar.read_bytes()),
-        "corpus_sha256": sha(source),
-        "case_sha256": sha(suite.read_bytes()),
-        "author": provenance,
-        **extra,
+        **suite_metadata,
         "configured_model": model.model,
         "checkpoints": clocks,
         "events": len(corpus),
@@ -268,14 +288,21 @@ def run(args):
         metadata["health"] = {"native": native.health, "mirror": mirror.health}
         write_json(out / "protocol.json", metadata)
         wiki = Wiki(mirror, model, out)
+        last_checkpoint = 0
         for step, row in enumerate(corpus, 1):
+            if "reply_event" in row:
+                row = dict(row)
+                row["reply_to"] = native.refs[row.pop("reply_event")]
             if native.ingest(row) != mirror.ingest(row):
                 raise ValueError("different record identity across arms")
             if step not in clocks:
                 continue
             at = clocks[step]
             prefix = corpus[:step]
-            scopes = list(dict.fromkeys(e["scope"] for e in prefix))
+            scopes = list(
+                dict.fromkeys(e["scope"] for e in corpus[last_checkpoint:step])
+            )
+            last_checkpoint = step
             native.organize_cards(scopes[0])
             for scope in scopes:
                 wiki.build(scope, prefix, step, at)
@@ -357,10 +384,16 @@ if __name__ == "__main__":
         default=DEFAULT_LOOKUP_LIMIT,
         help="maximum each of query terms, native cards and wiki pages per question (default 5)",
     )
-    parser.add_argument(
+    suites = parser.add_mutually_exclusive_group()
+    suites.add_argument(
         "--with-five-case",
         action="store_true",
         help="also run the independently authored five-topic retrieval question",
+    )
+    suites.add_argument(
+        "--intuition",
+        action="store_true",
+        help="replay the independent common-sense group-chat scenarios",
     )
     parser.add_argument(
         "--reverse-order", action="store_true", help="reverse alternating arm order"

@@ -6,6 +6,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from intuition import load_intuition
 from pilot import case_suite
 from runtime import ROOT, sha, write_json
 
@@ -93,7 +94,15 @@ def collect(run, corpus, cases):
             raise ValueError("out-of-scope or future original delivered")
     for call in calls:
         material = json.loads(call["messages"][-1]["content"])
-        if {"answerable", "required", "forbidden", "gold"} & set(material):
+        if {
+            "answerable",
+            "required",
+            "forbidden",
+            "gold",
+            "expected",
+            "rationale",
+            "evidence_sets",
+        } & set(material):
             raise ValueError("scoring data entered model payload")
         if call["tag"].startswith("build/") and any(
             c["question"] in call["messages"][-1]["content"] for c in cases
@@ -139,32 +148,58 @@ h3{font-size:16px;margin:0 0 8px}p{margin:8px 0}.dim,small{color:var(--dim)}sele
 </style><main>
 <div class="top"><h1>Memory v2 印象文档对照</h1><label>实验条件 <select id="run"></select></label></div>
 <p class="dim" id="method"></p>
-<div class="tabwrap"><table class="metrics"><thead><tr><th>条件</th><th>内容合格</th><th>引用合格</th><th>两项均合格</th><th>问答输入 tokens</th><th>问答耗时中位数</th></tr></thead><tbody id="scores"></tbody></table></div>
+<div class="tabwrap"><table class="metrics"><thead><tr><th>条件</th><th id="blind-column" hidden>语义盲评通过</th><th id="content-column">内容合格</th><th>引用合格</th><th id="joint-column">两项均合格</th><th>问答输入 tokens</th><th>问答耗时中位数</th></tr></thead><tbody id="scores"></tbody></table></div>
 <p id="build" class="dim"></p>
 <h2>逐题对照</h2><div class="controls"><label>题目 <select id="case"></select></label><button id="prev">上一题</button><button id="next">下一题</button></div>
-<h2 id="question"></h2><p class="dim" id="scope"></p><div id="answers" class="cols"></div>
-<details open><summary>金标与原始消息</summary><p id="rubric"></p><ul id="sources"></ul></details>
+<h2 id="question"></h2><p class="dim" id="scope"></p>
+<details id="chat-panel" open hidden><summary>提问时群里已经发出的消息</summary><ul id="chat"></ul></details>
+<p id="expected" hidden></p><p id="rationale" class="dim" hidden></p><div id="answers" class="cols"></div>
+<details open><summary>评分依据与原始消息</summary><p id="rubric"></p><ul id="sources"></ul></details>
 <details><summary>查看这道题当时的印象文档</summary><div class="controls"><label>文件 <select id="wiki-file"></select></label></div><pre id="wiki-text"></pre></details>
 <details id="budget-panel" hidden><summary id="budget-title"></summary><p class="dim">沿用完整接入轮各组实际给出的检索计划和同版专题，各组重新选择并回读原话，再重新作答。</p><div id="budget-results" class="cols"></div></details>
-<details><summary>计分与适用范围</summary><p>内容合格要求信息充足状态正确、每组必需短语至少命中一个、禁用短语未出现。引用合格要求列出金标要求的原话，并且所有引用都已在同一受众中按版本回读。日常交接按群里认领和后续对话默认采信，出处覆盖单独计分。</p><p>两轮复用同一套 Antigravity CLI 题目。第一个检查点只看到前两条原话，第二个看到全套 24 条。单次计时含网络等待。两轮交替同一问题下两组的先后顺序。</p></details>
+<details><summary>计分与适用范围</summary><p>词面规则检查可答状态、必需短语与禁用短语。引用合格要求本轮回读了引用的原话，并覆盖出题方认可的一组充分出处。日常交接按认领和后续对话默认采信。</p><p id="evaluation-notes"></p></details>
 </main><script id="data" type="application/json">__DATA__</script>
 <script>
 const data=JSON.parse(document.querySelector('#data').textContent), el=id=>document.getElementById(id);
 const armNames={native:'原生 Memory v2',wiki:'Memory v2 + 印象文档'};
 function cell(parent,tag,text,cls=''){const n=document.createElement(tag);n.className=cls;n.textContent=text;parent.append(n);return n}
 function option(parent,label,value){const o=cell(parent,'option',label);o.value=value}
-option(el('run'),'完整接入','integrated');option(el('run'),'共用原文检索视图','shared');
-data.cases.forEach((c,i)=>option(el('case'),(i+1)+' / '+data.cases.length+'　'+c.question,i));
+for(const mode of Object.keys(data.runs))option(el('run'),mode==='integrated'?'完整接入':'共用原文检索视图',mode);
+el('run').parentElement.hidden=Object.keys(data.runs).length===1;
+const intuition=data.suite==='intuition';
+if(intuition){document.title=document.querySelector('h1').textContent='群聊直觉测试';el('content-column').textContent='词面合格';el('joint-column').textContent='词面与引用均合格'}
+data.cases.forEach((c,i)=>option(el('case'),(i+1)+' / '+data.cases.length+'　'+(intuition?c.title+' · '+c.at.slice(11,16):c.question),i));
+const verdictNames={pass:'通过',fail:'未通过',ambiguous:'待人工判定'};
 function render(){
  const mode=el('run').value,r=data.runs[mode], idx=Number(el('case').value), c=data.cases[idx];
  const caseCount=data.cases.length;
+ const review=mode==='integrated'?data.review:null;
+ el('blind-column').hidden=!review;
+ el('evaluation-notes').textContent=(review?'语义盲评由另一个 Antigravity CLI 会话按冻结的原话和判据完成，评审时隐藏版本、检索轨迹及机器得分。':'')+'时延来自本次串行回放，包含网络等待。';
  el('method').textContent=(mode==='integrated'?'完整接入时，两组各自从自己的 v2 数据库检索，增强组的数据库同时保存原话和专题。':'控制实验中，两组共用原生 v2 的原话检索视图，增强组另外读取已发布的专题。')+'　模型 '+r.model+' · '+caseCount+' 道题 · 各检索渠道最多 '+r.lookup_limit+' 项。';
- el('scores').replaceChildren();for(const arm of ['native','wiki']){let s=r.summary[arm],tr=cell(el('scores'),'tr','');[armNames[arm],s.content+'/'+caseCount,s.evidence+'/'+caseCount,s.passed+'/'+caseCount,s.prompt_tokens.toLocaleString(),(s.median_ms/1000).toFixed(2)+' 秒'].forEach(v=>cell(tr,'td',v))}
+ el('scores').replaceChildren();for(const arm of ['native','wiki']){
+   const s=r.summary[arm],tr=cell(el('scores'),'tr',''), values=[armNames[arm]];
+   if(review)values.push(Object.values(review.judgments).filter(pair=>pair[arm].verdict==='pass').length+'/'+caseCount);
+   values.push(s.content+'/'+caseCount,s.evidence+'/'+caseCount,s.passed+'/'+caseCount,s.prompt_tokens.toLocaleString(),(s.median_ms/1000).toFixed(2)+' 秒');
+   values.forEach(v=>cell(tr,'td',v));
+ }
  const b=r.summary.build;el('build').textContent='另计后台整理 '+b.calls+' 次模型调用，输入 '+b.prompt_tokens.toLocaleString()+'、输出 '+b.completion_tokens.toLocaleString()+' tokens。已核对 '+r.audit.checked_wiki_files+' 份索引或专题快照。';
  el('question').textContent=c.question;el('scope').textContent=c.scope+'　·　已到达 '+c.after+' 条原始事件　·　'+(c.answerable?'金标为可以回答':'金标为资料不足');
- el('answers').replaceChildren();let ids=new Set(c.evidence);
+ el('chat-panel').hidden=el('expected').hidden=el('rationale').hidden=!intuition;
+ if(intuition){
+   const arrived=data.events.slice(c.start,c.after).filter(e=>e.scope===c.scope);
+   el('scope').textContent=c.room+'　·　'+c.at.slice(0,16).replace('T',' ')+'（北京时间）　·　当时本群可见 '+arrived.length+' 条消息';
+   el('chat').replaceChildren();
+   for(const e of arrived)cell(el('chat'),'li',e.occurred_at.slice(5,16).replace('T',' ')+'　'+e.speaker+'　'+e.content+(e.reply_event?'　↳ '+e.reply_event:'')+'　〔'+e.event_id+'〕');
+   el('expected').textContent='参考回答　'+c.expected;
+   el('rationale').textContent='判断依据　'+c.rationale;
+ }
+ const evidenceSets=c.evidence_sets||[c.evidence];
+ el('answers').replaceChildren();let ids=new Set(evidenceSets.flat());
  for(const arm of ['native','wiki']){const x=r.answers.find(a=>a.id===c.id&&a.arm===arm),v=cell(el('answers'),'article','','answer');
- cell(v,'h3',armNames[arm]);cell(v,'p',x.answer);cell(v,'div','内容'+(x.grade.content?'合格':'未达标')+' · 引用'+(x.grade.evidence?'合格':'未达标'),'grade');
+ cell(v,'h3',armNames[arm]);cell(v,'p',x.answer);
+ if(review){const judged=review.judgments[c.id][arm];cell(v,'div','语义盲评'+verdictNames[judged.verdict],'grade');cell(v,'p',judged.reason)}
+ cell(v,'div',(intuition?'词面':'内容')+(x.grade.content?'合格':'未达标')+' · 引用'+(x.grade.evidence?'合格':'未达标'),'grade');
  cell(v,'small','引用的原话　'+(x.cited.join('、')||'无'));if(x.opened.length)cell(v,'div','打开的专题　'+x.opened.join('、'),'dim');
  const trace=cell(v,'details','');cell(trace,'summary','检索与回读');
  if(x.used_queries?.length)cell(trace,'p','执行的检索词　'+x.used_queries.join('、'));
@@ -172,7 +207,7 @@ function render(){
  cell(trace,'p','实际回读的原话　'+(x.read.join('、')||'无'));
  if(x.grade.missing_refs.length)cell(v,'p','缺少的出处　'+x.grade.missing_refs.join('、'),'dim');
  x.cited.forEach(k=>ids.add(k));}
- el('rubric').textContent='必需出处　'+(c.evidence.join('、')||'无')+'。回答要求　'+(c.required.map(g=>g.join(' / ')).join('；')||'识别资料不足。');
+ el('rubric').textContent='可接受的出处组合　'+evidenceSets.map(group=>group.join('、')||'无').join('　或　')+'。回答要求　'+(c.required.map(g=>g.join(' / ')).join('；')||'识别资料不足。');
  el('sources').replaceChildren();for(const k of ids){let src=data.events.find(e=>e.event_id===k);if(src){cell(el('sources'),'li',k+'　'+src.speaker+'　'+src.content)}}
  const files=r.documents.filter(d=>d.step===c.after&&d.scope===c.scope), picker=el('wiki-file'), previous=picker.value;
  picker.replaceChildren();for(const file of files)option(picker,file.name+'.md',file.name);
@@ -185,14 +220,31 @@ function render(){
  cell(v,'p',x.answer);cell(v,'div','回读　'+x.read.join('、'),'dim');cell(v,'div','引用　'+x.cited.join('、'),'dim');}}
  el('prev').disabled=idx===0;el('next').disabled=idx===data.cases.length-1;
 }
-el('run').onchange=el('case').onchange=render;el('prev').onclick=()=>{el('case').selectedIndex--;render()};el('next').onclick=()=>{el('case').selectedIndex++;render()};render();
+function showCase(index){
+ el('case').selectedIndex=index;
+ const hash='#'+encodeURIComponent(data.cases[index].id);
+ if(location.hash!==hash)location.hash=hash;
+ render();
+}
+function restoreCase(){
+ const index=data.cases.findIndex(c=>'#'+encodeURIComponent(c.id)===location.hash);
+ el('case').selectedIndex=Math.max(0,index);render();
+}
+el('run').onchange=render;el('case').onchange=()=>showCase(el('case').selectedIndex);
+el('prev').onclick=()=>showCase(el('case').selectedIndex-1);el('next').onclick=()=>showCase(el('case').selectedIndex+1);
+window.addEventListener('hashchange',restoreCase);restoreCase();
 </script></html>"""
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--integrated", type=Path, required=True)
-    parser.add_argument("--shared", type=Path, required=True)
+    parser.add_argument("--shared", type=Path)
+    parser.add_argument(
+        "--review",
+        type=Path,
+        help="blinded semantic judgments for these exact integrated answers",
+    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
         "--budget", type=Path, help="additional replay result for one existing case"
@@ -201,20 +253,35 @@ if __name__ == "__main__":
         "--memory", type=Path, default=ROOT.parent / "neuralcloud-memory"
     )
     args = parser.parse_args()
-    events = load(args.memory / "tests/fixtures/stage34-zh.json")["events"]
-    protocols = [load(run / "protocol.json") for run in (args.integrated, args.shared)]
-    if protocols[0].get("extra_case_sha256") != protocols[1].get("extra_case_sha256"):
-        raise ValueError("paired reports require the same case suite")
-    cases = case_suite(protocols[0].get("extra_case_sha256"))
-    runs = {
-        mode: collect(getattr(args, mode), events, cases)
-        for mode in ("integrated", "shared")
-    }
+    protocol = load(args.integrated / "protocol.json")
+    paths = {"integrated": args.integrated}
+    if args.shared:
+        shared_protocol = load(args.shared / "protocol.json")
+        keys = ("suite", "case_sha256", "extra_case_sha256")
+        if any(shared_protocol.get(key) != protocol.get(key) for key in keys):
+            raise ValueError("paired reports require the same case suite")
+        paths["shared"] = args.shared
+    if protocol.get("suite") == "intuition":
+        events, cases, _, source = load_intuition()
+        if source["case_sha256"] != protocol["case_sha256"]:
+            raise ValueError("the current scenarios do not match this replay")
+    else:
+        events = load(args.memory / "tests/fixtures/stage34-zh.json")["events"]
+        cases = case_suite(protocol.get("extra_case_sha256"))
+    runs = {mode: collect(path, events, cases) for mode, path in paths.items()}
+    review = load(args.review) if args.review else None
+    if review and (
+        review["answers_sha256"] != sha((args.integrated / "answers.json").read_bytes())
+        or review["case_sha256"] != protocol["case_sha256"]
+    ):
+        raise ValueError("the blind review refers to different answers")
     payload = json.dumps(
         {
             "events": events,
             "cases": cases,
             "runs": runs,
+            "suite": protocol.get("suite"),
+            "review": review,
             "budget": load(args.budget) if args.budget else None,
         },
         ensure_ascii=False,

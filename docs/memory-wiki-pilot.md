@@ -2,6 +2,8 @@
 
 2026 年 12 月 3 日，用同一批 24 条中文群聊记录比较原生 Memory v2 与增加短索引、专题和空闲整理的版本。主模型与整理分支均采用 DeepSeek-V4.1-Flash，服务返回的模型标识为 `deepseek-flash`。[逐题查看检索、回答、出处和当时的印象](memory-wiki-pilot.html)
 
+后续由 Antigravity CLI 另出 8 段生活群聊、10 个提问时点，覆盖日常默契、真实缺口、部分撤回和多次更正。[群聊直觉测试与逐题实录](memory-wiki-intuition.md)
+
 ## 当前结果
 
 **完整接入轮和共用原文检索视图的控制轮中，两组均有 9/9 题内容达标，8/9 题列齐必要出处。** 原有八道题的完整接入结果从修复前的 7/8 题内容达标、6/8 题同时答对且引齐，上升至 8/8 和 7/8。新增的一道五事项题，两组都答对且引齐五条原话。[原有八题与判据](../lab/memory-wiki/fixtures/antigravity.json) · [五事项题与判据](../lab/memory-wiki/fixtures/retrieval-five.json)

@@ -22,6 +22,8 @@ TEN Turn Detection 的旁路评估复用同一批群聊样本，现有记录区�
 
 记忆对照实验在同一批中文群聊上比较原生 Memory v2 与增加印象文档后的回答及出处。模型默认可查五个事项，检索、卡片和原文回读共用提问时的业务时刻。[实验结果与复跑方法](docs/memory-wiki-pilot.md) · [逐题对照](docs/memory-wiki-pilot.html)
 
+Antigravity CLI 另编了 8 段生活群聊，在 10 个提问时点检验模型如何理解隐含认领、部分撤回、同名转交和临时改期。[群聊直觉测试](docs/memory-wiki-intuition.md)
+
 ## 旧版可运行基线
 
 Java 21 原型的旧版配置用独立评分模型逐个评价事件，由执行模型处理当前焦点。下文使用 `--profile demo` 或 `--profile production` 复现改版前的实验。
