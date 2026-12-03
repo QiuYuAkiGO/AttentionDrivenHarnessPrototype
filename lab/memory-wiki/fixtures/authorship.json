@@ -1,0 +1,11 @@
+{
+  "author": "Antigravity CLI",
+  "version": "1.5.22",
+  "conversation_id": "909d2313-b254-4bc3-9a56-1d88a04db0fd",
+  "status": "SUCCESS",
+  "fixture_sha256": "5e800124b489d13b485623d840132532be2e47bdde5e085cc39f5d90e37ab7ec",
+  "response_sha256": "5e800124b489d13b485623d840132532be2e47bdde5e085cc39f5d90e37ab7ec",
+  "raw_sha256": "f9af2edb68afd9908c85eb8a60ff8a14c5a5a82f3319b0d71b804c2819bf5b5e",
+  "prompt_sha256": "0ce4a16aeefcadbc5be775655e88e7342b6df0cd63c69ccffacf1e11c48e03ad",
+  "source_fixture_sha256": "05b1b27aa478c55d5a2b4527d0457c6aba51d5a157cf1bce69c18fa048f3336d"
+}

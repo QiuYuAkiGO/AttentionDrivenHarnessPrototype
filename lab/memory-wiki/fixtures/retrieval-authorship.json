@@ -1,0 +1,13 @@
+{
+  "author": "Antigravity CLI",
+  "version": "1.5.22",
+  "model": "gemini-4-neon-medium",
+  "conversation_id": "31d155e1-6d74-4a25-a613-50bc180d39da",
+  "status": "SUCCESS",
+  "case_sha256": "a623ba975701b42dd53ab67b5cd76736251440fe573d28bf6884a437d386ef63",
+  "memory_test_sha256": "c9c477e6a21313b2a865332e3de5f60591b1e7de3fd7a7352786cd33f21a5cbc",
+  "raw_sha256": "8c1c1b645a492d236e2ce9656667ba68d3f8bd664aa7c299e7c61d4bb3059e52",
+  "response_sha256": "cb1665a9af6844c6d58417219a9e81dd0ec06dce470a584fc85e24a363a0e357",
+  "prompt_sha256": "5904d8c08e1ff80ef061a97b03145b59d4a9b69c8737dae49c0cddb86f118c22",
+  "source_fixture_sha256": "05b1b27aa478c55d5a2b4527d0457c6aba51d5a157cf1bce69c18fa048f3336d"
+}

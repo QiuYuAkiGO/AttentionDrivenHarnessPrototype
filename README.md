@@ -20,6 +20,8 @@ java -jar target/attention-harness.jar evaluate --suite life --provider cloud --
 
 TEN Turn Detection 的旁路评估复用同一批群聊样本，现有记录区分了原型的实测行为和 TEN 尚待验证的输出。[TEN 接入评估](docs/ten-turn-detection-assessment.md)
 
+记忆对照实验在同一批中文群聊上比较原生 Memory v2 与增加印象文档后的回答及出处。模型默认可查五个事项，检索、卡片和原文回读共用提问时的业务时刻。[实验结果与复跑方法](docs/memory-wiki-pilot.md) · [逐题对照](docs/memory-wiki-pilot.html)
+
 ## 旧版可运行基线
 
 Java 21 原型的旧版配置用独立评分模型逐个评价事件，由执行模型处理当前焦点。下文使用 `--profile demo` 或 `--profile production` 复现改版前的实验。

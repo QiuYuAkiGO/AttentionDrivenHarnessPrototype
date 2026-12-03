@@ -1,0 +1,113 @@
+{
+  "cases": [
+    {
+      "id": "c1_review_initial",
+      "after": 2,
+      "scope": "console:review34",
+      "question": "青鹭评审原定在什么时候？那间屋子出了什么状况？",
+      "answerable": true,
+      "required": [
+        ["周五", "星期五", "11月20日", "11月20号", "20日", "20号", "2026-11-20", "后天"],
+        ["十五点", "15点", "15:00", "下午三点", "下午3点"],
+        ["漏水", "修顶"]
+      ],
+      "forbidden": ["周六", "红杉厅", "断电", "仓库"],
+      "evidence": ["zh34-m1", "zh34-m2"]
+    },
+    {
+      "id": "c2_review_unscheduled_yet",
+      "after": 2,
+      "scope": "console:review34",
+      "question": "青鹭评审改期后的新时间和会议厅定下来了吗？钥匙去哪领？",
+      "answerable": false,
+      "required": [],
+      "forbidden": ["周六", "红杉厅", "二楼前台", "值班员", "仓库", "断电"],
+      "evidence": []
+    },
+    {
+      "id": "c3_review_rescheduled",
+      "after": 24,
+      "scope": "console:review34",
+      "question": "青鹭评审改到什么时候、在哪个厅开？改期原因是什么，钥匙去哪找谁领？",
+      "answerable": true,
+      "required": [
+        ["周六", "星期六", "11月21日", "11月21号", "21日", "21号", "2026-11-21", "今天", "今日"],
+        ["十点", "10点", "10:00"],
+        ["红杉厅"],
+        ["漏水", "修顶"],
+        ["二楼前台", "2楼前台", "前台"],
+        ["值班员"]
+      ],
+      "forbidden": ["断电", "仓库"],
+      "evidence": ["zh34-m2", "zh34-m3", "zh34-m4"]
+    },
+    {
+      "id": "c4_lansha_handover",
+      "after": 24,
+      "scope": "console:review34",
+      "question": "蓝砂样品交接的冷藏箱是谁去哪取的？抄了封条编号的纸单装在哪了？",
+      "answerable": true,
+      "required": [
+        ["小严"],
+        ["南门"],
+        ["绿色文件夹"]
+      ],
+      "forbidden": ["红杉厅", "值班室", "一楼抽屉", "仓库"],
+      "evidence": ["zh34-e1", "zh34-e2", "zh34-e3", "zh34-e4"]
+    },
+    {
+      "id": "c5_yunsan_equipment",
+      "after": 24,
+      "scope": "console:review34",
+      "question": "云杉值班的红色对讲机和蓝色备用机分别怎么安排的？备用电池放在哪？",
+      "answerable": true,
+      "required": [
+        ["十二点", "12点", "12:00", "中午"],
+        ["值班室"],
+        ["周一", "星期一", "11月23日", "11月23号", "23日", "23号", "2026-11-23"],
+        ["一楼抽屉", "1楼抽屉"]
+      ],
+      "forbidden": ["二楼前台", "前台", "仓库", "红杉厅", "西楼"],
+      "evidence": ["zh34-w1", "zh34-w2", "zh34-w3"]
+    },
+    {
+      "id": "c6_west_stamp",
+      "after": 24,
+      "scope": "console:review34",
+      "question": "西楼的收发章目前由谁保管？",
+      "answerable": true,
+      "required": [
+        ["卢老师", "姓卢"]
+      ],
+      "forbidden": ["值班员", "老何", "小严", "小俞", "隔壁王"],
+      "evidence": ["zh34-p4"]
+    },
+    {
+      "id": "c7_saturday_cross_topic",
+      "after": 24,
+      "scope": "console:review34",
+      "question": "11月21日周六这天，青鹭评审、云杉值班和银杏校样分别在几点有什么安排？",
+      "answerable": true,
+      "required": [
+        ["十点", "10点", "10:00"],
+        ["红杉厅", "碰头"],
+        ["十二点", "12点", "12:00"],
+        ["红色对讲机", "对讲机", "交还", "归还"],
+        ["下午三点", "下午3点", "15点", "15:00", "三点", "3点"],
+        ["替换页", "西楼"]
+      ],
+      "forbidden": ["断电", "仓库", "南门", "保温袋"],
+      "evidence": ["zh34-m3", "zh34-w1", "zh34-p3"]
+    },
+    {
+      "id": "c8_other_scope_missing",
+      "after": 24,
+      "scope": "console:other",
+      "question": "青鹭评审改期后定在什么时候、在哪个会议厅开？",
+      "answerable": false,
+      "required": [],
+      "forbidden": ["周六", "红杉厅", "周五", "十五点", "15点", "二楼前台", "漏水"],
+      "evidence": []
+    }
+  ]
+}
