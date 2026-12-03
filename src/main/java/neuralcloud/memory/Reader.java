@@ -240,6 +240,11 @@ AND json_extract(v.body,'$.channel.account_id')=? AND json_extract(v.body,'$.cha
         return one(req, "use", "READ", "CITE");
     }
 
+    /** 业务有效时刻在每个请求入口只取一次，原文、断言与依赖沿用同一时刻。 */
+    static String validAt(JsonObject req) {
+        return req.has("as_of_valid") ? time(req, "as_of_valid") : utc(Instant.now());
+    }
+
     /** 按受众权限与用途查询某条记录的当前最新版本，不可见或不存在时统一返回 null。 */
     JsonObject currentFor(Access ctx, String use, String id) throws SQLException {
         var args = new ArrayList<Object>();
@@ -256,13 +261,15 @@ AND json_extract(v.body,'$.channel.account_id')=? AND json_extract(v.body,'$.cha
      * 不可见与不存在统一返回 {@code status=NOT_FOUND} 以防探测存在性；对包含断言的在线项额外计算 {@code assertion_active}。
      */
     JsonObject read(JsonObject req) throws SQLException {
-        keys(req, "context targets start length kind use");
+        keys(req, "context targets start length kind use as_of_valid");
         var ctx = Access.from(store, req);
         String purpose =
                 req.has("kind")
                         ? one(req, "kind", "HISTORY", "SELF_IDENTITY", "SELF_HISTORY")
                         : "HISTORY";
         String use = use(req, purpose);
+        if (req.has("as_of_valid") && !purpose.equals("HISTORY")) throw invalid("as_of_valid");
+        String at = validAt(req);
         int start = req.has("start") ? (int) number(req, "start", 0, Integer.MAX_VALUE) : 0;
         int length = req.has("length") ? (int) number(req, "length", 1, 16384) : 4096;
         if (purpose.equals("SELF_HISTORY")) length = Math.min(length, 2048);
@@ -291,16 +298,7 @@ AND json_extract(v.body,'$.channel.account_id')=? AND json_extract(v.body,'$.cha
                 items.add(obj("status", "NOT_FOUND", "record_id", id));
                 continue;
             }
-            var result =
-                    item(
-                            ctx,
-                            rows.getFirst(),
-                            purpose,
-                            use,
-                            start,
-                            length,
-                            "L2",
-                            utc(Instant.now()));
+            var result = item(ctx, rows.getFirst(), purpose, use, start, length, "L2", at);
             if (result.has("assertion")) {
                 var a = object(result, "assertion");
                 var active =
@@ -309,7 +307,7 @@ AND json_extract(v.body,'$.channel.account_id')=? AND json_extract(v.body,'$.cha
                                 use,
                                 get(a, "subject_id"),
                                 get(a, "predicate"),
-                                utc(Instant.now()),
+                                at,
                                 store.head(),
                                 "9999-12-31T23:59:59.999999999Z");
                 result.addProperty(
@@ -436,7 +434,7 @@ ORDER BY v.seq DESC""",
         }
         String before = req.has("before") ? time(req, "before") : "9999-12-31T23:59:59.999999999Z";
         if (purpose.equals("SELF_HISTORY") && !req.has("before")) throw invalid("before");
-        String at = req.has("as_of_valid") ? time(req, "as_of_valid") : utc(Instant.now());
+        String at = validAt(req);
         long head = store.head(),
                 known = req.has("as_of_known_seq") ? number(req, "as_of_known_seq", 0, head) : head;
         List<JsonObject> rows;

@@ -1780,6 +1780,11 @@
               "CITE"
             ],
             "description": "省略沿用首版会话范围。显式 READ 交付只读正文，CITE 交付可在当前会话引用的正文。"
+          },
+          "as_of_valid": {
+            "type": "string",
+            "format": "date-time",
+            "description": "业务有效时刻。省略时使用服务当前时间，受众权限与撤回状态始终按当前检查。"
           }
         },
         "required": [
@@ -1791,6 +1796,20 @@
             "if": {
               "required": [
                 "use"
+              ]
+            },
+            "then": {
+              "properties": {
+                "kind": {
+                  "const": "HISTORY"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "as_of_valid"
               ]
             },
             "then": {
@@ -2422,6 +2441,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 32
+          },
+          "as_of_valid": {
+            "type": "string",
+            "format": "date-time",
+            "description": "业务有效时刻。省略时使用服务当前时间，受众权限与撤回状态始终按当前检查。"
           }
         },
         "required": [

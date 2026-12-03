@@ -23,6 +23,20 @@ final class CardCatalog {
     private final Store store;
     private final Reader reader;
 
+    // 实时目录会回收过期指针。历史查询从已整理的账本修订还原标题，权限与有效性由同一个读取流程复核。
+    private static final String HISTORICAL_MEMBERS =
+            """
+            (SELECT r.id AS record_id, r.revision, label.axis, json_extract(v.body,label.path) AS title
+             FROM records r JOIN revisions v ON v.record_id=r.id AND v.revision=r.revision
+             CROSS JOIN (SELECT 'PERSON' AS axis, '$.speaker' AS path
+                         UNION ALL SELECT 'SUBJECT','$.topic'
+                         UNION ALL SELECT 'SUBJECT','$.assertion.subject_id') label
+             WHERE v.seq<=(SELECT cursor FROM catalog_state WHERE singleton=1)
+               AND json_type(v.body,label.path)='text'
+               AND (label.path<>'$.assertion.subject_id'
+                    OR json_extract(v.body,label.path) IS NOT json_extract(v.body,'$.topic')))
+            """;
+
     CardCatalog(Store store, Reader reader) {
         this.store = store;
         this.reader = reader;
@@ -146,7 +160,7 @@ final class CardCatalog {
      * }</pre>
      */
     JsonObject cards(JsonObject query) throws SQLException {
-        keys(query, "context view axis title limit");
+        keys(query, "context view axis title limit as_of_valid");
         var ctx = Access.from(store, query);
         boolean details = one(query, "view", "L0", "L1").equals("L1");
         int limit = (int) number(query, "limit", 1, 32);
@@ -163,21 +177,24 @@ final class CardCatalog {
             policy += " AND c.title=?";
             args.add(text(query, "title", 256));
         }
-        var now = utc(Instant.now());
-        policy += " AND (c.expires_at IS NULL OR c.expires_at>?)";
-        args.add(now);
+        String at = Reader.validAt(query);
+        boolean historical = query.has("as_of_valid");
+        if (!historical) {
+            policy += " AND (c.expires_at IS NULL OR c.expires_at>?)";
+            args.add(at);
+        }
         // 目录成员表只是指针，绝非授权缓存。在暴露标题或计入叶子来源前，必须核对当前版本、实时引用权限与来源链有效性。
         var sql =
                 """
 SELECT r.id,r.conversation,r.kind,r.status,v.revision,v.occurred,v.body,c.axis,c.title,
        CASE WHEN c.axis='SUBJECT' AND json_extract(v.body,'$.assertion.predicate')
                  IN ('deadline','commitment') THEN 1 ELSE 0 END AS urgent
-FROM card_members c JOIN records r ON r.id=c.record_id AND r.revision=c.revision
+FROM %s c JOIN records r ON r.id=c.record_id AND r.revision=c.revision
 JOIN revisions v ON v.record_id=r.id AND v.revision=r.revision
 WHERE r.status='ONLINE' AND %s
 ORDER BY urgent DESC,v.seq DESC,c.axis,c.title,r.id LIMIT 48 OFFSET ?
 """
-                        .formatted(policy);
+                        .formatted(historical ? HISTORICAL_MEMBERS : "card_members", policy);
         var cards = new LinkedHashMap<List<String>, JsonObject>();
         var used = new LinkedHashSet<JsonObject>();
         int size = 0;
@@ -189,8 +206,10 @@ ORDER BY urgent DESC,v.seq DESC,c.axis,c.title,r.id LIMIT 48 OFFSET ?
             for (var row : rows) {
                 var key = List.of(get(row, "axis"), get(row, "title"));
                 if (!details && cards.containsKey(key)) continue;
-                if (!reader.currentClaim(ctx, row, now)) continue;
-                var item = reader.item(ctx, row, "HISTORY", "CITE", 0, 320, "L1", now);
+                if (!reader.currentClaim(ctx, row, at)) continue;
+                var item = reader.item(ctx, row, "HISTORY", "CITE", 0, 320, "L1", at);
+                if (item.has("evidence_active") && !item.get("evidence_active").getAsBoolean())
+                    continue;
                 var leaves = item.getAsJsonArray("source_refs");
                 // 对派生项逐一复核每个叶子原始来源，确保其当前仍在线、版本匹配且对应断言未被替代或过期。
                 boolean valid = true;
@@ -201,7 +220,7 @@ ORDER BY urgent DESC,v.seq DESC,c.axis,c.title,r.id LIMIT 48 OFFSET ?
                     if (source == null
                             || !get(source, "status").equals("ONLINE")
                             || num(source, "revision") != num(ref, "revision")
-                            || !reader.currentClaim(ctx, source, now)) {
+                            || !reader.currentClaim(ctx, source, at)) {
                         valid = false;
                         break;
                     }

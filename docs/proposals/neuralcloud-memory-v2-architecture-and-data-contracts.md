@@ -201,6 +201,8 @@ Worker 的登记至少保留到实例结束。未完任务交接时，新实例�
 | `POST /v2/organize` | 由 `ORCHESTRATOR` 提交 `limit=1…256`。卡指针更新和消费水位一起提交，返回 `organized_seq`、`read_seq` 和实际处理条数；无新增事件时同样按页清理已到期指针。 |
 | `POST /v2/candidates` | Master 修订使用 `kind=impression`、`author=MASTER`、`replaces_impression` 及一组新证据版本。宿主以 `ORCHESTRATOR` 提交。旧印象退役、其下游失效、新印象与持久回执原子提交。 |
 
+历史检索可把同一个 `as_of_valid` 传给 `/v2/recall`、`/v2/cards` 的 L0/L1 及 `/v2/read` 的 HISTORY 请求。传入业务时刻时，卡片从整理水位以内的账本版本重建可见标题和摘录，已经被实时目录清理的到期指针仍可按当时有效期查询。精确回读仍可审计指定版本，`assertion_active` 和派生项的 `evidence_active` 均以该时刻判断。省略时使用请求开始时的服务时间。当前授权、撤回和来源失效始终生效。
+
 人物来自发言人字段；事项来自显式标题或断言主题。目录只存原文指针，查询时复核来源链。新资料在目录追上之前可走原文检索。Memory 默认每 30 秒最多处理 16 条变更，`organizeIntervalSeconds=0` 只禁用定时任务。人物名、标题和外部发言均按引用数据进入模型。
 
 Harness 的 v2 scoped 客户端可配置 `hotIndexTokens`。通用配置缺省为 0，验收的本机 Master 使用 96。每次请求重建目录，用同一推理服务实际托管的模型和分词器计算整个文本块及分隔符。预算不包括用户问题、固定系统提示和按需查询的证据。分词服务不可用时记录审计事件并继续按需查证。真实模型输入单独登记材料、版本和交付状态。控制台向 Master 发送 `/memory revise 旧印象ID@版本 来源ID@版本 [更多来源]` 可基于 1–16 条原文修订印象。命令只能由本轮控制台输入触发。每次修订保留新旧引用和回执。[阶段三、四验收报告](../acceptance/memory-v2-stage-3-4.md)
