@@ -2,6 +2,8 @@
 
 Antigravity CLI 编写了 8 段生活群聊，共 47 条消息、10 个提问时点。题目和判据在回放前冻结。每次提问只使用当时已发到该群的消息。原生 NeuralCloud Memory v2 和加入印象文档的版本各答一遍，均使用 DeepSeek-V4.1-Flash，默认检索上限为 5。[逐题查看群聊、回答和出处](memory-wiki-intuition.html) · [完整用例](../lab/memory-wiki/fixtures/intuition.json) · [Antigravity 出题记录](../lab/memory-wiki/fixtures/intuition-authorship.json)
 
+后续实验把每段记录拉长到 455 至 536 天，单独检验模型能否讲全历史变化并给出当天适用的判断。[跨月群聊中的总结与判断](memory-wiki-longitudinal.md)
+
 ## 八段群聊
 
 - **火锅饮料与露营水果。** 大凯问过饮料口味，收到清单后答“行”，又问地库好不好进，担心东西重。群友这时可以认定他会带两种茶，各一提。露营群的阿亮也先问想吃什么，随后却说是开玩笑、骑车拎不动。朵朵只说赶得及就买，这时水果仍无人确定接手。[火锅饮料](memory-wiki-intuition.html#it02q1) · [露营水果](memory-wiki-intuition.html#it03q1)

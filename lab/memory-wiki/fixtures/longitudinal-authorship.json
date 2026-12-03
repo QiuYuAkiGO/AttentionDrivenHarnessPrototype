@@ -1,0 +1,36 @@
+{
+  "author": "Antigravity CLI",
+  "version": "1.5.23",
+  "model": "gemini-4-neon-low",
+  "status": "SUCCESS",
+  "fixture_sha256": "d441b0a261ef208b02b849d84e6262eb11ca2cb2eaf980deab2a2f92d6e3357f",
+  "sessions": [
+    {
+      "scenario": "badminton-duty-2021-2023",
+      "initial_conversation_id": "a9b24fd9-647a-4ee6-a3fb-b0972f5254cb",
+      "conversation_id": "0e24af76-b5ac-48c1-a562-b171e1fc0d46",
+      "response_sha256": "f3f88c76025f0979c4b58a5191ef13acefbeec9769c902226a6e8c56d8fac6b9",
+      "raw_sha256": "ed388aab59c81c5d5cadc17eb6bc2a50c478df997fc5fe51c49c83565ad1f140",
+      "prompt_sha256": "31684f42b833814b204a596bf6a69eb66434c570ea8f3f969865c8ca534e9737",
+      "schema_sha256": "9d4a85c9bc754e3359db7967d52a88ce0d5fc402074ffe402fd3a187e628aacb"
+    },
+    {
+      "scenario": "shared-toolbox-building-3",
+      "initial_conversation_id": "78c45908-6667-4dcc-93a9-1ccd4e227668",
+      "conversation_id": "33dd7929-4671-4a01-aa55-b46e3fa6bcb9",
+      "response_sha256": "fd8373f40a5d3d7e62073f0f3c3c18f1d5747b3736c087d94dd06b97c79a2129",
+      "raw_sha256": "2469dd1a37c81becc5db2462b7a10a3f03230af8298e2c9e5d57848c05c64a85",
+      "prompt_sha256": "074db61e184ab154c38012e2ba20820f08710e2d9da2bd147738ad6e8fa4298f",
+      "schema_sha256": "9d4a85c9bc754e3359db7967d52a88ce0d5fc402074ffe402fd3a187e628aacb"
+    },
+    {
+      "scenario": "cn_chat_b2088_parking_timeline",
+      "initial_conversation_id": "be915b56-04dd-4919-97cb-65deb4cac2e8",
+      "conversation_id": "92142488-600d-4eea-b6ae-7a98a30c84a2",
+      "response_sha256": "baa90fe823a730da9dc324fd0643f6f8dca4f64dd46753709690df8a6e617cec",
+      "raw_sha256": "567a50f8cd60079e64efac73165ec7c08ca908d422fb634d4d2497fc4b3dc561",
+      "prompt_sha256": "fdb4a7eebc342568955a759549051ea634e491601281ec68a1a2549aacc23b8b",
+      "schema_sha256": "9d4a85c9bc754e3359db7967d52a88ce0d5fc402074ffe402fd3a187e628aacb"
+    }
+  ]
+}

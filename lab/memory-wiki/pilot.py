@@ -256,8 +256,8 @@ def original_suite(repo, with_five_case):
 
 def run(args):
     repo, out = args.memory.resolve(), args.out.resolve()
-    if args.intuition:
-        corpus, cases, clocks, suite_metadata = load_intuition()
+    if args.chat_suite:
+        corpus, cases, clocks, suite_metadata = load_intuition(args.chat_suite)
     else:
         corpus, cases, clocks, suite_metadata = original_suite(
             repo, args.with_five_case
@@ -280,6 +280,8 @@ def run(args):
         "reverse_order": args.reverse_order,
         "evidence_projection": "full native Memory v2 response item plus original event_id",
     }
+    if args.chat_suite == "longitudinal":
+        metadata["question_times"] = {case["id"]: case["at"] for case in cases}
     results, paired = [], []
     with (
         service(jar, out / "native-db") as native,
@@ -330,7 +332,7 @@ def run(args):
                         wiki if enhanced else None,
                         model,
                         visible,
-                        at,
+                        case.get("at", at),
                         arm,
                         lookup_limit=args.lookup_limit,
                         page_limit=args.lookup_limit,
@@ -392,8 +394,17 @@ if __name__ == "__main__":
     )
     suites.add_argument(
         "--intuition",
-        action="store_true",
+        action="store_const",
+        const="intuition",
+        dest="chat_suite",
         help="replay the independent common-sense group-chat scenarios",
+    )
+    suites.add_argument(
+        "--longitudinal",
+        action="store_const",
+        const="longitudinal",
+        dest="chat_suite",
+        help="replay the long-running chat histories at each question's own date",
     )
     parser.add_argument(
         "--reverse-order", action="store_true", help="reverse alternating arm order"

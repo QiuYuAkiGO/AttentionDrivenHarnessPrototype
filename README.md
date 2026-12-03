@@ -24,6 +24,8 @@ TEN Turn Detection 的旁路评估复用同一批群聊样本，现有记录区�
 
 Antigravity CLI 另编了 8 段生活群聊，在 10 个提问时点检验模型如何理解隐含认领、部分撤回、同名转交和临时改期。[群聊直觉测试](docs/memory-wiki-intuition.md)
 
+跨月实验追踪老周的群内分工、邻里工具箱和借用车位三件事，按提问日期分别评价模型的历程总结和当时判断。[跨月群聊回放](docs/memory-wiki-longitudinal.md)
+
 ## 旧版可运行基线
 
 Java 21 原型的旧版配置用独立评分模型逐个评价事件，由执行模型处理当前焦点。下文使用 `--profile demo` 或 `--profile production` 复现改版前的实验。

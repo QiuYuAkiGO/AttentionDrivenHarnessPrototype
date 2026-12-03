@@ -7,6 +7,7 @@ from pathlib import Path
 from runtime import sha
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+CHAT_SUITES = {"intuition": "it", "longitudinal": "lg"}
 
 
 def instant(text):
@@ -16,9 +17,10 @@ def instant(text):
     return value
 
 
-def load_intuition():
-    source = (FIXTURES / "intuition.json").read_bytes()
-    author = json.loads((FIXTURES / "intuition-authorship.json").read_bytes())
+def load_intuition(suite="intuition"):
+    prefix_base = CHAT_SUITES[suite]
+    source = (FIXTURES / f"{suite}.json").read_bytes()
+    author = json.loads((FIXTURES / f"{suite}-authorship.json").read_bytes())
     if sha(source) != author["fixture_sha256"]:
         raise ValueError("the frozen Antigravity scenarios changed")
     scenarios = json.loads(source)["scenarios"]
@@ -26,7 +28,7 @@ def load_intuition():
     for number, scenario in enumerate(scenarios, 1):
         start = len(corpus)
         messages = scenario["events"]
-        prefix = f"it{number:02d}"
+        prefix = f"{prefix_base}{number:02d}"
         rooms = {
             name: f"console:{prefix}r{index}"
             for index, name in enumerate(dict.fromkeys(m["room"] for m in messages), 1)
@@ -54,6 +56,7 @@ def load_intuition():
                 event["reply_event"] = corpus[start + parent - 1]["event_id"]
             corpus.append(event)
 
+        previous_check = None
         for index, check in enumerate(scenario["checks"], 1):
             after, at, room = check["after"], instant(check["at"]), check["room"]
             if not 1 <= after <= len(times) or at < times[after - 1]:
@@ -61,9 +64,11 @@ def load_intuition():
             if after < len(times) and at >= times[after]:
                 raise ValueError(f"{check['id']}: later messages already arrived")
             step = start + after
-            if step in clocks and instant(clocks[step]) != at:
-                raise ValueError(f"{check['id']}: conflicting clocks at one checkpoint")
-            clocks[step] = check["at"]
+            if previous_check and (after, at) < previous_check:
+                raise ValueError(f"{check['id']}: checkpoints must be in arrival order")
+            previous_check = (after, at)
+            # A silent interval advances the question clock but publishes no new wiki.
+            clocks.setdefault(step, check["at"])
             evidence_sets = []
             for numbers in check["evidence_sets"]:
                 if not 1 <= len(numbers) <= 6 or len(numbers) != len(set(numbers)):
@@ -98,7 +103,7 @@ def load_intuition():
         cases,
         clocks,
         {
-            "suite": "intuition",
+            "suite": suite,
             "scenarios": len(scenarios),
             "case_sha256": sha(source),
             "author": author,
