@@ -9,6 +9,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+/** Alpha 启动配置，保存已校验的本地目录、Memory 连接信息和入站会话范围。 */
 record AlphaConfig(
     Path directory, URI memory, String character, String source, String token,
     String account, Set<String> groups, Set<String> peers) {
@@ -19,10 +20,16 @@ record AlphaConfig(
       "characterId", "sourceInstance", "accessTokenEnv", "accountId",
       "allowedGroupIds", "allowedPrivatePeerIds", "adapter");
 
+  /**
+   * 读取 UTF-8 properties，校验 Alpha 启动参数并从环境解析 Memory 凭据。
+   * @param args 包括子命令在内的完整命令行参数
+   * @return 可用于启动会话服务的已校验配置
+   */
   static AlphaConfig load(String[] args) {
     if (args.length != 3 || !args[1].equals("--config")) throw invalid("arguments");
     Path path;
     var props = new Properties() {
+      /** 在属性写入时拒绝未知键和重复声明，防止配置被无声覆盖。 */
       @Override public synchronized Object put(Object key, Object value) {
         if (!KEYS.contains(key)) throw invalid("config");
         if (containsKey(key)) throw invalid((String) key);
@@ -62,21 +69,25 @@ record AlphaConfig(
         allowlist(props, "allowedGroupIds", GROUP), allowlist(props, "allowedPrivatePeerIds", ACCOUNT));
   }
 
+  /** 判断指定会话是否在本进程配置的群聊或私聊白名单中。 */
   boolean allows(String chatType, String chatId) {
     return (chatType.equals("group") ? groups : peers).contains(chatId);
   }
 
+  /** 按 Unicode 码点检查字符串长度并拒绝空白正文或未配对的代理码点。 */
   static boolean validText(String text, int max) {
     return !text.isBlank() && text.codePointCount(0, text.length()) <= max
         && text.codePoints().noneMatch(cp -> cp >= 0xd800 && cp <= 0xdfff);
   }
 
+  /** 读取非空白的必填配置项，缺失时报告对应字段。 */
   private static String required(Properties props, String key) {
     String value = props.getProperty(key);
     if (value == null || value.isBlank()) throw invalid(key);
     return value;
   }
 
+  /** 解析指定身份类型的逗号分隔白名单，保留空值关闭整类会话的语义。 */
   private static Set<String> allowlist(Properties props, String key, Pattern pattern) {
     String value = props.getProperty(key);
     if (value == null) throw invalid(key);
@@ -86,6 +97,7 @@ record AlphaConfig(
     return Set.copyOf(ids);
   }
 
+  /** 构造仅携带失败字段的配置错误，避免输出属性值。 */
   private static AlphaSession.Fatal invalid(String field) {
     return new AlphaSession.Fatal("INVALID_CONFIG", field);
   }
