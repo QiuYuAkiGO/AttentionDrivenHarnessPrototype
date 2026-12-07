@@ -8,12 +8,19 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
 
+/** Attention Harness 命令行入口，分发 Alpha 会话服务及现有的回放、评测和控制台命令。 */
 public final class Main {
+  /**
+   * 根据首个参数分发子命令，并将其余参数交由对应入口解析。
+   * @param args 子命令及其命令行参数
+   * @throws Exception 子命令无法完成启动或运行时抛出
+   */
   public static void main(String[] args) throws Exception {
     if (args.length == 0 || args[0].equals("help") || args[0].equals("--help")) {
       System.out.println(
           """
 Attention Harness · Java 21
+alpha    --config FILE
 serve    [--port 8765] [--provider mock|cloud] [--config FILE] [--profile serial|production|demo]
 replay   [--case ID] [--mode both|boundary|interrupt] [--out DIR]
          [--recording trace.jsonl] [--provider mock|cloud] [--config FILE]
@@ -23,6 +30,12 @@ example  --out public-example.json
 Default: serial DeepSeek-V4.1-Flash, one inference at a time, 30-second cooldown. Eligible isCritical=true events switch immediately.
 Legacy experiments: --profile production or --profile demo, with --mode or --parallel as appropriate.
 """);
+      return;
+    }
+    // Alpha 有独立的启动和错误输出契约，先分发再由其他子命令共用参数解析。
+    if (args[0].equals("alpha")) {
+      int exitCode = AlphaSession.run(args);
+      if (exitCode != 0) System.exit(exitCode);
       return;
     }
     var opts = new HashMap<String, String>();
