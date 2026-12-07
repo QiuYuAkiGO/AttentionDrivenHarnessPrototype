@@ -14,8 +14,7 @@ VALID_UNTIL = "2026-10-12T18:00:00+08:00"
 
 
 def scoped(route, scope=SCOPE, **fields):
-    role = "ORCHESTRATOR" if route == "organize" else "MASTER"
-    return dict(context=context(scope, role), **fields)
+    return dict(context=context(scope, "MASTER"), **fields)
 
 
 def test_temporal_commitment_replay():

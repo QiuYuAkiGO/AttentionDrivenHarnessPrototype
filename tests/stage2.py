@@ -277,7 +277,7 @@ class Case:
         )
         published = ref(r.api("candidates", card))
         assert self.read(published, TEAM)["text"] == card["content"]
-        r.api("organize",dict(context=audience(TEAM,"ORCHESTRATOR"),limit=256))
+        r.api("organize",dict(context=audience(TEAM,"MASTER"),limit=256))
         directory=dict(context=audience(TEAM),view="L0",limit=32)
         detail=dict(context=audience(TEAM),view="L1",axis="SUBJECT",title="雪松会场卡",limit=4)
         assert "雪松会场卡" in serialized(r.api("cards",directory))
@@ -311,7 +311,7 @@ class Case:
         revised = r.api(
             "corrections",
             dict(
-                context=audience(GROUP, "ORCHESTRATOR"),
+                context=audience(GROUP, "MASTER"),
                 source_instance="neuralcloud-java",
                 event_id="edit-notice",
                 record_id=group["record_id"],
@@ -331,7 +331,7 @@ class Case:
         r.api(
             "corrections",
             dict(
-                context=audience(GROUP, "ORCHESTRATOR"),
+                context=audience(GROUP, "MASTER"),
                 source_instance="neuralcloud-java",
                 event_id="withdraw-notice",
                 record_id=group["record_id"],
@@ -350,7 +350,7 @@ class Case:
         r = self.run
         route = "visibility-grants"
         cmd = dict(
-            context=audience(private(AUTHOR), "ORCHESTRATOR"),
+            context=audience(private(AUTHOR), "MASTER"),
             source_instance="neuralcloud-java",
             event_id="author-proof",
             source_ref=record,
@@ -361,7 +361,7 @@ class Case:
         assert send(r.base + route, cmd, r.token, 403)["code"] == "FORBIDDEN"
         for scope in (private(OTHER), "console:author"):
             assert (
-                send(r.base + route, dict(cmd, context=audience(scope, "ORCHESTRATOR")), self.token, 403)[
+                send(r.base + route, dict(cmd, context=audience(scope, "MASTER")), self.token, 403)[
                     "code"
                 ]
                 == "FORBIDDEN"
@@ -399,7 +399,7 @@ class Case:
         )
         assert (
             send(
-                r.base + path, dict(revoke, context=audience(private(OTHER), "ORCHESTRATOR")), self.token, 403
+                r.base + path, dict(revoke, context=audience(private(OTHER), "MASTER")), self.token, 403
             )["code"]
             == "FORBIDDEN"
         )

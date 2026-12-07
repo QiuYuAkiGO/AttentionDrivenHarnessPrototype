@@ -410,7 +410,7 @@ class Run(ServicePair):
         self.save()
 
 
-def context(scope="console:project", role="ROUTER", qq=None):
+def context(scope="console:project", role="MASTER", qq=None):
     """构造标准 v2 调用上下文（context）。"""
     c = dict(character_id="misty-dev", session_id=scope, conversation_id=scope, actor_id=role, role=role)
     if qq:
@@ -572,10 +572,10 @@ def replay(run):
     channel=dict(platform="qq",type="qq_group",account_id="12345",sender_id="67890",conversation_id=group,message_id="m-1")
     authored=run.api("ingest",event("authored","白鹭航线由我负责",scope=group,channel=channel))
     run.api("ingest",event("third-party","白鹭航线另一人的发言",scope=group,channel=dict(channel,sender_id="78901",message_id="m-2")))
-    run.api("ingest",event("self-name","录入已审核的身份",scope=group,context=context(group,"ORCHESTRATOR"),
+    run.api("ingest",event("self-name","录入已审核的身份",scope=group,context=context(group,"MASTER"),
                            identity=dict(account_id="67890",name="小林")))
     own=query("白鹭航线",scope=qq,kind="SELF_HISTORY",before="2099-01-01T00:00:00Z")
-    own["context"]=context(qq,"CHAT_WORKER",acc)
+    own["context"]=context(qq,"MASTER",acc)
     assert [x["ref"] for x in run.api("recall",own)["items"]]==[ref(authored)]
     assert run.api("recall",dict(own,kind="SELF_IDENTITY",query=""))["items"][0]["text"]=="小林"
     nickname=run.onebot.ask("现在确认的本人称呼是什么？",71001)
@@ -627,7 +627,7 @@ def replay(run):
     run.check("conflicting-assertions-and-unconfirmed-absence")
 
     forbidden=dict(candidate,event_id="denied-write",context=context(role="CHAT_WORKER"))
-    assert run.api("candidates",forbidden,403)["code"]=="FORBIDDEN"
+    assert run.api("candidates",forbidden,400)==dict(code="INVALID_INPUT",field="role")
     late_multi=dict(candidate,event_id="late-multi",source_refs=[ref(unique),ref(new)])
     assert run.api("candidates",late_multi,409)["code"]=="SOURCE_CHANGED"
     assert run.api("receipts?source_instance=neuralcloud-java&event_id=late-multi")["status"]=="NOT_FOUND"

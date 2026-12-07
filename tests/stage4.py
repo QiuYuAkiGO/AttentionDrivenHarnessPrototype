@@ -23,8 +23,8 @@ MASTER = "http://127.0.0.1:18081"
 
 
 def scoped(route, **fields):
-    """按目标路由构造阶段 4 默认会话上下文（organize 需 ORCHESTRATOR，其余读接口用 MASTER）。"""
-    return dict(context=context(SCOPE, "ORCHESTRATOR" if route == "organize" else "MASTER"), **fields)
+    """按目标路由构造阶段 4 默认会话上下文（单 MASTER 过渡补丁统一使用 MASTER）。"""
+    return dict(context=context(SCOPE, "MASTER"), **fields)
 
 
 def refstr(src):
