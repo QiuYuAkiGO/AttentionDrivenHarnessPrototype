@@ -276,7 +276,7 @@ final class AlphaForegroundStore {
     String checkpoint = row.getString("checkpoint");
     return new Task(row.getString("event_id"), row.getString("chat_type"), row.getString("chat_id"),
         row.getString("reply_id"), Instant.parse(row.getString("first_received_at")),
-        Json.parse(row.getString("request")), Json.parse(row.getString("details")),
+        AlphaLedger.persistedCommand(row.getString("request")), Json.parse(row.getString("details")),
         row.getString("ingest_state"), Json.parse(row.getString("attention")), Json.parse(row.getString("model_times")),
         row.getString("state"),
         row.getInt("committed_count"), checkpoint == null ? null : Json.parse(checkpoint),

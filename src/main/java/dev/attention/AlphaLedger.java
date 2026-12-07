@@ -36,6 +36,20 @@ final class AlphaLedger implements AutoCloseable {
     }
   }
 
+  /**
+   * 读取冻结请求并转换旧角色，保留账本及其余载荷用于重投对账。
+   * @param stored 本地账本保存的请求 JSON
+   * @return 可比较和发送的请求副本
+   */
+  static ObjectNode persistedCommand(String stored) {
+    var command = (ObjectNode) Json.parse(stored);
+    var context = (ObjectNode) command.get("context");
+    String role = context.path("role").asText();
+    // 旧角色只在本地持久载荷中兼容，保留首次冻结的业务字段。
+    if (role.equals("ROUTER") || role.equals("ORCHESTRATOR")) context.put("role", "MASTER");
+    return command;
+  }
+
   /** 从账本读取的原文入账记录，包含冻结的 HTTP 请求和当前投递结果。 */
   record Entry(String key, String chatType, String chatId, String replyId, String path,
       String request, String state, JsonNode details, boolean conflictSeen, boolean sent, int retries) {
@@ -45,7 +59,7 @@ final class AlphaLedger implements AutoCloseable {
      * @param command 由本次消息生成的请求，尚未附加持久回复引用
      */
     boolean matches(AlphaEvent event, ObjectNode command) {
-      var original = (ObjectNode) Json.parse(request);
+      var original = persistedCommand(request);
       // 回复当时是否已经持久化只影响冻结请求，重投只比较原始回复关系。
       original.remove("reply_to");
       return Objects.equals(replyId, event.replyId()) && original.equals(command);

@@ -222,7 +222,7 @@ final class AlphaSession {
     String key = control.key();
     var entry = ledger.find(key);
     if (entry != null) {
-      if (entry.path().equals(control.path()) && Json.parse(entry.request()).equals(control.request())
+      if (entry.path().equals(control.path()) && AlphaLedger.persistedCommand(entry.request()).equals(control.request())
           && ledger.matchesControlTime(control))
         return entry.result(operation);
       ledger.markConflict(key);

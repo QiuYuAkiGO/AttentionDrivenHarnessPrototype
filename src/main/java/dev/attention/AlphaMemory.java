@@ -83,7 +83,7 @@ final class AlphaMemory implements AutoCloseable {
 
   /** 按账本记录的原路径和原载荷发送已冻结的写入请求。 */
   Response ingest(AlphaLedger.Entry entry) throws InterruptedException {
-    return request(entry.path(), entry.request(), entry.path().startsWith(AlphaControl.GRANTS)
+    return request(entry.path(), Json.str(AlphaLedger.persistedCommand(entry.request())), entry.path().startsWith(AlphaControl.GRANTS)
         ? config.grantToken() : config.token());
   }
 

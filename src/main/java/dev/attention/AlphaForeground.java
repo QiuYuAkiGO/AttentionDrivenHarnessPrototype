@@ -423,9 +423,9 @@ final class AlphaForeground implements AutoCloseable {
     return List.copyOf(ids);
   }
 
-  /** Reuse the authenticated source audience with the foreground reader role. */
+  /** 复用账本中已核验的会话上下文进行受众读取。 */
   private ObjectNode context(Task task) {
-    return ((ObjectNode) task.request().path("context")).deepCopy().put("role", "ORCHESTRATOR");
+    return ((ObjectNode) task.request().path("context")).deepCopy();
   }
 
   /** Advance the observed watermark only after verifying the fixed changes window. */

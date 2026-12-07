@@ -29,7 +29,7 @@ record AlphaControl(AlphaEvent event, String key, String path, ObjectNode reques
     String refusal = null;
     if (author && !event.chatType().equals("private")) refusal = "FORBIDDEN";
     else if (author && config.grantToken() == null) refusal = "AUTHOR_CHANNEL_NOT_CONFIGURED";
-    var request = Json.obj("context", event.context(config, author ? "ORCHESTRATOR" : "ROUTER"),
+    var request = Json.obj("context", event.context(config),
         "source_instance", config.source(), "event_id", key,
         "reason", AlphaEvent.bounded(frame, "reason", 1024));
     String path = switch (operation) {

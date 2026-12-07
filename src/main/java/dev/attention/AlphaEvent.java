@@ -68,11 +68,11 @@ record AlphaEvent(
     return "msg:" + Json.hash((conversation() + "\n" + channelMessageId).getBytes(StandardCharsets.UTF_8));
   }
 
-  /** 从认证信封建立对应角色的 Memory 上下文。 */
-  ObjectNode context(AlphaConfig config, String role) {
+  /** 从认证信封建立单 MASTER 的 Memory 上下文。 */
+  ObjectNode context(AlphaConfig config) {
     String conversation = conversation();
     var context = Json.obj("character_id", config.character(), "conversation_id", conversation,
-        "session_id", conversation, "actor_id", sender, "role", role);
+        "session_id", conversation, "actor_id", sender, "role", "MASTER");
     // 私聊授权依赖可信渠道的对端身份。
     if (chatType.equals("private")) context.set("qq", Json.obj("account_id", account, "peer_id", chatId));
     return context;
@@ -85,7 +85,7 @@ record AlphaEvent(
    */
   ObjectNode ingest(AlphaConfig config, JsonNode reply) {
     String conversation = conversation();
-    ObjectNode context = context(config, "ROUTER");
+    ObjectNode context = context(config);
     boolean privateChat = chatType.equals("private");
     ObjectNode channel = Json.obj("platform", "qq", "type", privateChat ? "qq_private" : "qq_group",
         "account_id", account, "sender_id", sender, "message_id", messageId,
