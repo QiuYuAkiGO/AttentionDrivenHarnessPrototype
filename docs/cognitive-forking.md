@@ -2,6 +2,10 @@
 
 实施修订 · 2026 年 12 月 2 日
 
+## Alpha 的单 MASTER 多任务约定（2026-12-07）
+
+Alpha 由一个 MASTER 处理所有会话任务。每次评分、取证、执行或空闲整理都在同一个推理槽中，从目标受众已核验的共享前缀加上本次用途的后缀，构成一次调用期内的短时分支。轮到另一项任务时，从其已提交动作、证据和检查点恢复。Memory v2 的调用角色也收口为 `MASTER`，具体操作仍逐项核验凭据、主体、来源与受众。旧版 Worker 角色的来源和配套升级规则见[单 MASTER 与 Memory v2 过渡契约](alpha-master-memory-contract.md)。
+
 ## 本次运行规格
 
 当前入口默认使用 `serial`。同一个 DeepSeek-V4.1-Flash 模型依次完成评分和执行，整个运行只拥有一个有效推理请求。执行中的普通输入先入池，到步骤提交后再从最新检查点发起同批评分。评分中收到新的普通事件时，旧批次返回后按事件池版本校验，再从最新现场重评。评分结果只写入调度账本，主模型的执行输入来自已提交动作、用户目标和关联原文。云 API 模型 ID 为 `deepseek-flash`，评分和执行共用端点、模型、凭证及已提交消息前缀。[串行调度实现](../src/main/java/dev/attention/SerialScheduler.java) · [DeepSeek 模型说明](https://api-docs.deepseek.com/quick_start/pricing/)
