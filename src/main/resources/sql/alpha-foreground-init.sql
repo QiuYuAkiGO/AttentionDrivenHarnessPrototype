@@ -47,5 +47,13 @@ CREATE TABLE IF NOT EXISTS foreground_focus (
   event_id TEXT REFERENCES foreground(event_id)
 );
 
+CREATE TABLE IF NOT EXISTS foreground_score_repair (
+  score_id TEXT PRIMARY KEY,
+  dispatched TEXT NOT NULL,
+  attempts INTEGER NOT NULL,
+  feedback TEXT NOT NULL,
+  exhausted INTEGER NOT NULL
+);
+
 INSERT OR IGNORE INTO foreground(event_id)
 SELECT event_id FROM events WHERE path='/v2/ingest';

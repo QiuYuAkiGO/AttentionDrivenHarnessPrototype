@@ -13,14 +13,14 @@ import java.util.regex.Pattern;
 record AlphaConfig(
     Path directory, URI memory, String character, String source, String token,
     String account, Set<String> groups, Set<String> peers, String grantToken,
-    String provider, Path modelConfig) {
+    String provider, Path modelConfig, int maxScoreAttempts) {
   static final Pattern ACCOUNT = Pattern.compile("[1-9][0-9]{4,15}");
   static final Pattern GROUP = Pattern.compile("[1-9][0-9]{0,19}");
   private static final Pattern ORIGIN = Pattern.compile("http://127\\.0\\.0\\.1:[0-9]{1,5}");
   private static final Set<String> KEYS = Set.of("dataDirectory", "memoryBaseUrl",
       "characterId", "sourceInstance", "accessTokenEnv", "accountId",
       "allowedGroupIds", "allowedPrivatePeerIds", "adapter", "grantAccessTokenEnv",
-      "provider", "modelConfig");
+      "provider", "modelConfig", "maxScoreAttempts");
 
   /**
    * 读取 UTF-8 properties，校验 Alpha 启动参数并从环境解析 Memory 凭据。
@@ -79,7 +79,24 @@ record AlphaConfig(
     if (!props.getProperty("adapter", "mock").equals("mock")) throw invalid("adapter");
     return new AlphaConfig(directory, memory, character, source, token, account,
         allowlist(props, "allowedGroupIds", GROUP), allowlist(props, "allowedPrivatePeerIds", ACCOUNT),
-        grantToken, provider, modelConfig);
+        grantToken, provider, modelConfig, scoreAttempts(props));
+  }
+
+  /**
+   * 校验包含首次调用在内的评分总次数。
+   * @param props Alpha 启动配置
+   * @return 正整数次数上限
+   */
+  private static int scoreAttempts(Properties props) {
+    String value = props.getProperty("maxScoreAttempts", "3");
+    if (!value.matches("[0-9]+")) throw invalid("maxScoreAttempts");
+    try {
+      int attempts = Integer.parseInt(value);
+      if (attempts > 0) return attempts;
+    } catch (NumberFormatException e) {
+      throw invalid("maxScoreAttempts");
+    }
+    throw invalid("maxScoreAttempts");
   }
 
   /** 读取指定环境变量中的 HTTP 凭据，不在错误中附带凭据值。 */

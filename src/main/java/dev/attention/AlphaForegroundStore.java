@@ -147,6 +147,40 @@ final class AlphaForegroundStore {
         """, event);
   }
 
+  /** 已失败的评分尝试和仅供该评分分支使用的反馈。 */
+  record ScoreRepair(Instant dispatched, int attempts, List<JsonNode> feedback, boolean exhausted) {}
+
+  /** 按稳定评分标识恢复已用额度和对话。 */
+  ScoreRepair scoreRepair(String id) throws SQLException {
+    try (var sql = ledger.connection().prepareStatement(
+        "SELECT dispatched,attempts,feedback,exhausted FROM foreground_score_repair WHERE score_id=?")) {
+      sql.setString(1, id);
+      try (var rows = sql.executeQuery()) {
+        if (!rows.next()) return null;
+        var feedback = new ArrayList<JsonNode>();
+        Json.parse(rows.getString(3)).forEach(feedback::add);
+        return new ScoreRepair(Instant.parse(rows.getString(1)), rows.getInt(2),
+            List.copyOf(feedback), rows.getBoolean(4));
+      }
+    }
+  }
+
+  /** 原子记录失败次数和反馈，作废时丢弃原始正文。 */
+  void saveScoreRepair(String id, ScoreRepair repair) throws SQLException {
+    ledger.update("""
+        INSERT INTO foreground_score_repair(score_id,dispatched,attempts,feedback,exhausted)
+        VALUES (?,?,?,?,?)
+        ON CONFLICT(score_id) DO UPDATE SET attempts=excluded.attempts,
+            feedback=excluded.feedback, exhausted=excluded.exhausted
+        """, id, repair.dispatched().toString(), repair.attempts(), Json.str(repair.feedback()),
+        repair.exhausted() ? 1 : 0);
+  }
+
+  /** 在合格评分提交事务中清除该分支的修复记录。 */
+  void clearScoreRepair(String id) throws SQLException {
+    ledger.update("DELETE FROM foreground_score_repair WHERE score_id=?", id);
+  }
+
   /** 从原始首收时刻统计本目标在最近半小时的独立催办。 */
   int nudgeCount(String event, Instant now) throws SQLException {
     try (var sql = ledger.connection().prepareStatement(

@@ -1,10 +1,12 @@
 package dev.attention;
 
 import static dev.attention.AlphaForegroundStore.Action;
+import static dev.attention.AlphaForegroundStore.ScoreRepair;
 import static dev.attention.AlphaForegroundStore.Task;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -41,10 +43,24 @@ final class AlphaForeground implements AutoCloseable {
     private static double bounded(double score) { return Math.max(0, Math.min(100, score)); }
   }
 
-  /** 绑定到同一受众和一组候选的单次模型调用。 */
-  private record Run(Future<JsonNode> future, Task execution, List<Task> candidates,
-      List<String> pool, ObjectNode prefix, Set<AlphaEvidence.Ref> evidence,
-      Set<AlphaEvidence.Ref> dependencies, Instant dispatched) {}
+  /** 一次评分的有效现场，标识不依赖轮询时刻和无关会话水位。 */
+  private record ScoreView(String id, List<Task> candidates, ObjectNode prefix,
+      List<ObjectNode> rows, AlphaEvidence.Snapshot snapshot) {}
+
+  /** 单槽调用及其专有的评分分支或待执行任务。 */
+  private record Run(Future<String> future, Task execution, ScoreView score,
+      ScoreRepair repair, Set<AlphaEvidence.Ref> evidence, Set<AlphaEvidence.Ref> dependencies) {}
+
+  /** 可返回给评分分支的契约错误。 */
+  private static final class ScoreFormat extends IllegalArgumentException {
+    final String field;
+
+    /** 记录出错位置及相应的格式约束。 */
+    ScoreFormat(String field, String requirement) {
+      super(requirement);
+      this.field = field;
+    }
+  }
 
   final AlphaForegroundStore store;
   private final AlphaLedger ledger;
@@ -142,7 +158,7 @@ final class AlphaForeground implements AutoCloseable {
     }
     if (running != null) {
       if (!running.future().isDone()) return;
-      finish(pool, now);
+      finish(candidates, now);
       return;
     }
     for (String id : List.copyOf(forced)) {
@@ -172,13 +188,15 @@ final class AlphaForeground implements AutoCloseable {
     for (var group : due.values()) {
       if (group.stream().anyMatch(task -> !scores.containsKey(task.id())
           || !now.isBefore(scores.get(task.id()).expires()))) {
-        score(group, current, pool, now);
-        return;
+        if (score(group, current, now)) return;
       }
     }
-    Task best = candidates.stream().max(Comparator.comparingDouble((Task t) -> priority(t, now))
-        .thenComparing(ARRIVAL.reversed())).orElseThrow();
-    if (current == null) {
+    Task best = candidates.stream().filter(task -> hasScore(task, now))
+        .max(Comparator.comparingDouble((Task t) -> priority(t, now))
+            .thenComparing(ARRIVAL.reversed())).orElse(null);
+    if (best == null) return;
+    if (current == null || !hasScore(current, now)) {
+      if (current != null) pauseFocus();
       execute(best, now);
     } else {
       double focused = priority(current, now);
@@ -195,31 +213,64 @@ final class AlphaForeground implements AutoCloseable {
     }
   }
 
-  /** 组装同一受众的候选批评分，限定模型只能看到核验后的文本。 */
-  private void score(List<Task> candidates, Task current, List<String> pool, Instant now)
+  /** 检查当前任务是否仍有可用于调度的评分。 */
+  private boolean hasScore(Task task, Instant now) {
+    var score = scores.get(task.id());
+    return score != null && now.isBefore(score.expires());
+  }
+
+  /** 读取来源并组装同一受众当前可见的评分现场。 */
+  private ScoreView scoreView(List<Task> candidates, Task current, Instant now)
       throws SQLException, InterruptedException {
     Task first = candidates.getFirst();
     Task contextFocus = current != null && current.audience().equals(first.audience()) ? current : null;
     var refs = new LinkedHashSet<AlphaEvidence.Ref>();
     for (Task task : candidates) refs.addAll(references(task));
     var snapshot = read(context(first), refs, now);
-    if (snapshot == null) { delay(); return; }
+    if (snapshot == null) return null;
     var prefix = prefix(first.audience(), contextFocus, snapshot);
     var rows = new ArrayList<ObjectNode>();
     for (Task task : candidates) {
-      var taskRefs = references(task);
-      var visibleRefs = new LinkedHashSet<>(taskRefs);
-      if (contextFocus != null) visibleRefs.addAll(references(contextFocus));
-      recordEvidence(task, "score_batch", snapshot, visibleRefs, now);
       var row = subject(task, snapshot);
-      row.set("evidence", Json.M.valueToTree(snapshot.modelItems(taskRefs)));
+      row.set("evidence", Json.M.valueToTree(snapshot.modelItems(references(task))));
       row.set("relatedIds", Json.M.valueToTree(related(task)));
       rows.add(row);
     }
-    var input = Json.obj("asOf", now, "focusId", contextFocus == null ? null : contextFocus.id(),
-        "candidates", rows);
-    running = new Run(model.submit("score_batch", prefix, input), null, candidates, pool, prefix,
-        Set.of(), Set.of(), now);
+    var identity = Json.obj("prefix", prefix, "candidates", rows, "evidence",
+        snapshot.modelItems(new LinkedHashSet<>(snapshot.items().keySet().stream()
+            .sorted(Comparator.comparing(AlphaEvidence.Ref::id).thenComparingLong(AlphaEvidence.Ref::revision))
+            .toList())));
+    String id = "score:" + Json.hash(Json.str(identity).getBytes(StandardCharsets.UTF_8));
+    return new ScoreView(id, candidates, prefix, rows, snapshot);
+  }
+
+  /** 开启或恢复可用的评分分支，作废批次让出调度机会。 */
+  private boolean score(List<Task> candidates, Task current, Instant now)
+      throws SQLException, InterruptedException {
+    var view = scoreView(candidates, current, now);
+    if (view == null) {
+      delay();
+      return true;
+    }
+    var repair = store.scoreRepair(view.id());
+    if (repair != null && repair.exhausted()) return false;
+    if (repair == null) repair = new ScoreRepair(now, 0, List.of(), false);
+    for (Task task : candidates) {
+      var visible = new LinkedHashSet<>(references(task));
+      if (current != null && current.audience().equals(task.audience())) visible.addAll(references(current));
+      recordEvidence(task, "score_batch", view.snapshot(), visible, now);
+    }
+    submitScore(view, repair);
+    return true;
+  }
+
+  /** 使用首轮冻结的操作参数和此前的修复对话占用单推理槽。 */
+  private void submitScore(ScoreView view, ScoreRepair repair) {
+    var input = Json.obj("asOf", repair.dispatched(), "focusId", view.prefix().path("focusId"),
+        "candidates", view.rows());
+    running = new Run(model.submit("score_batch", input,
+        model.messages("score_batch", view.prefix(), input), repair.feedback()),
+        null, view, repair, Set.of(), Set.of());
   }
 
   /** 发起当前焦点下一步执行，保存此次模型看到的完整依赖集合。 */
@@ -245,20 +296,21 @@ final class AlphaForeground implements AutoCloseable {
     recordEvidence(task, "execute", snapshot, refs, now);
     store.state(task.id(), "RUNNING");
     setFocus(task.id());
-    running = new Run(model.submit("execute", prefix, input), task, List.of(), List.of(), prefix,
-        available, dependencies, now);
+    running = new Run(model.submit("execute", prefix, input), task, null, null,
+        available, dependencies);
   }
 
   /** 只接受仍有资格的单槽结果，验证后再应用整个评分批或提交一步。 */
-  private void finish(List<String> pool, Instant now) throws SQLException, InterruptedException {
+  private void finish(List<Task> candidates, Instant now) throws SQLException, InterruptedException {
     Run call = running;
     running = null;
-    if (call.execution() == null && !call.pool().equals(pool)) return;
     try {
-      JsonNode value = call.future().get();
-      if (value == null || !value.isObject()) throw new IllegalArgumentException("model result");
-      if (call.execution() == null) applyScores(call, value, now);
-      else if (call.execution().eligible(now) && call.execution().id().equals(focus)) {
+      String raw = call.future().get();
+      if (call.score() != null) {
+        finishScore(call, raw, candidates, now);
+      } else if (call.execution().eligible(now) && call.execution().id().equals(focus)) {
+        JsonNode value = Json.parse(raw);
+        if (value == null || !value.isObject()) throw new IllegalArgumentException("model result");
         var verified = read(context(call.execution()), call.dependencies(), now);
         if (verified != null && verified.items().keySet().containsAll(call.dependencies())) {
           commit(call, value);
@@ -277,34 +329,101 @@ final class AlphaForeground implements AutoCloseable {
     }
   }
 
+  /** 复核评分现场，仅向仍有效的原分支回送格式错误。 */
+  private void finishScore(Run call, String raw, List<Task> candidates, Instant now)
+      throws SQLException, InterruptedException {
+    var original = call.score();
+    String audience = original.candidates().getFirst().audience();
+    var group = candidates.stream().filter(task -> task.audience().equals(audience)).toList();
+    if (group.isEmpty() || !group.stream().map(Task::id).toList()
+        .equals(original.candidates().stream().map(Task::id).toList())) return;
+    Task current = group.stream().filter(task -> task.id().equals(focus)).findFirst().orElse(null);
+    var latest = scoreView(group, current, now);
+    if (latest == null || !original.id().equals(latest.id())) return;
+    try {
+      applyScores(call, scoreJson(raw), now);
+    } catch (ScoreFormat invalid) {
+      var prior = call.repair();
+      int attempts = prior.attempts() + 1;
+      if (attempts >= config.maxScoreAttempts()) {
+        store.saveScoreRepair(original.id(), new ScoreRepair(prior.dispatched(), attempts, List.of(), true));
+        System.err.println(Json.str(Json.obj("level", "FATAL", "code", "SCORE_FORMAT_EXHAUSTED",
+            "score_id", original.id(), "attempts", attempts, "field", invalid.field)));
+        return;
+      }
+      var feedback = new ArrayList<>(prior.feedback());
+      if (raw != null) feedback.add(Json.obj("role", "assistant", "content", raw));
+      feedback.add(Json.obj("role", "user", "content",
+          invalid.field + "：" + invalid.getMessage() + "。请重新返回完整的 scores JSON 对象。"));
+      var repaired = new ScoreRepair(prior.dispatched(), attempts, List.copyOf(feedback), false);
+      store.saveScoreRepair(original.id(), repaired);
+      // 使用最初已冻结的现场，最新回读仅决定它是否仍可继续。
+      submitScore(original, repaired);
+    }
+  }
+
+  /** 完整解析评分正文，拒绝缺失字段、尾随文本与重复 JSON 键。 */
+  private static JsonNode scoreJson(String raw) {
+    if (raw == null)
+      throw new ScoreFormat("choices[0].message.content", "必须提供包含评分对象的字符串");
+    try {
+      var value = Json.M.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+          .readTree(raw);
+      if (value != null && value.isObject()) return value;
+    } catch (java.io.IOException e) {
+      throw new ScoreFormat("json", "必须是完整 JSON 对象，不得包含围栏、尾随正文或重复字段");
+    }
+    throw new ScoreFormat("json", "必须是完整 JSON 对象");
+  }
+
   /** 验证整个评分批的成员、分值和有效期，再一次性更新本地缓存。 */
   private void applyScores(Run call, JsonNode result, Instant now) throws SQLException {
     var byId = new HashMap<String, Task>();
-    call.candidates().forEach(task -> byId.put(task.id(), task));
+    call.score().candidates().forEach(task -> byId.put(task.id(), task));
     var batch = new HashMap<String, Score>();
     var times = new HashMap<String, ObjectNode>();
     var rows = result.path("scores");
-    if (!rows.isArray() || rows.size() != byId.size()) throw new IllegalArgumentException("scores");
-    for (var row : rows) {
-      String id = text(row, "eventId");
+    if (!rows.isArray() || rows.size() != byId.size())
+      throw new ScoreFormat("scores", "每个候选恰好需要一项评分");
+    for (int index = 0; index < rows.size(); index++) {
+      var row = rows.get(index);
+      String field = "scores[" + index + "].";
+      String id = row.path("eventId").textValue();
       var importance = row.path("baseImportance");
       var urgency = row.path("baseUrgency");
       var ir = row.path("importanceRatePerMin");
       var ur = row.path("urgencyRatePerMin");
       var life = row.path("validMinutes");
-      if (!byId.containsKey(id) || batch.containsKey(id) || !axis(importance) || !axis(urgency)
-          || !ir.isNumber() || !Double.isFinite(ir.doubleValue())
-          || !ur.isNumber() || !Double.isFinite(ur.doubleValue())
-          || !life.isIntegralNumber() || !life.canConvertToInt() || life.intValue() <= 0)
-        throw new IllegalArgumentException("scores");
-      Instant expiry = call.dispatched().plusSeconds(life.intValue() * 60L);
+      if (!byId.containsKey(id) || batch.containsKey(id))
+        throw new ScoreFormat(field + "eventId", "必须是未重复的候选标识");
+      if (!axis(importance)) throw new ScoreFormat(field + "baseImportance", "必须是 0–100 的整数");
+      if (!axis(urgency)) throw new ScoreFormat(field + "baseUrgency", "必须是 0–100 的整数");
+      if (!ir.isNumber() || !Double.isFinite(ir.doubleValue()))
+        throw new ScoreFormat(field + "importanceRatePerMin", "必须是有限数值");
+      if (!ur.isNumber() || !Double.isFinite(ur.doubleValue()))
+        throw new ScoreFormat(field + "urgencyRatePerMin", "必须是有限数值");
+      if (!life.isIntegralNumber() || !life.canConvertToInt() || life.intValue() <= 0)
+        throw new ScoreFormat(field + "validMinutes", "必须是正整数");
+      Instant dispatched = call.repair().dispatched();
+      Instant expiry = dispatched.plusSeconds(life.intValue() * 60L);
       if (!expiry.isAfter(now)) throw new IllegalArgumentException("scores expired");
       batch.put(id, new Score(importance.intValue(), urgency.intValue(), ir.doubleValue(),
-          ur.doubleValue(), call.dispatched(), expiry));
+          ur.doubleValue(), dispatched, expiry));
+      var nudges = row.path("nudgeTargets");
+      if (!nudges.isMissingNode() && (!nudges.isArray()
+          || java.util.stream.StreamSupport.stream(nudges.spliterator(), false).anyMatch(nudge -> !nudge.isTextual())))
+        throw new ScoreFormat(field + "nudgeTargets", "必须是任务标识字符串的数组");
+      if (row.has("contextOnly") && !row.path("contextOnly").isBoolean())
+        throw new ScoreFormat(field + "contextOnly", "必须是布尔值");
       var task = byId.get(id);
-      times.put(id, AlphaAttention.modelTimes(row, task.received(), task.attention()));
+      try {
+        times.put(id, AlphaAttention.modelTimes(row, task.received(), task.attention()));
+      } catch (IllegalArgumentException invalid) {
+        throw new ScoreFormat(field + invalid.getMessage(), "需要符合时间和相对时间字段约定");
+      }
     }
     ledger.transaction(() -> {
+      if (call.repair().attempts() > 0) store.clearScoreRepair(call.score().id());
       for (var row : rows) {
         var task = byId.get(row.path("eventId").asText());
         store.modelTimes(task.id(), times.get(task.id()));
@@ -313,7 +432,7 @@ final class AlphaForeground implements AutoCloseable {
       }
     });
     scores.putAll(batch);
-    prefixes.put(call.candidates().getFirst().audience(), call.prefix());
+    prefixes.put(call.score().candidates().getFirst().audience(), call.score().prefix());
   }
 
   /** 只接受模型对本会话显式关联的催办判断。 */
