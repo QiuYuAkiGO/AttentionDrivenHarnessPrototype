@@ -13,7 +13,9 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -42,6 +44,7 @@ final class Stage2MockCloudServer implements AutoCloseable {
     private final AtomicInteger inFlight = new AtomicInteger(0);
     private final AtomicInteger maxConcurrent = new AtomicInteger(0);
     private final Map<String, Integer> scoreOverrides = new ConcurrentHashMap<>();
+    private final Queue<String> scriptedScoreContents = new ConcurrentLinkedQueue<>();
     private volatile long responseDelayMs = 0L;
     private volatile CountDownLatch holdFirstExecuteLatch;
     private volatile CountDownLatch firstExecuteEnteredLatch;
@@ -76,6 +79,15 @@ final class Stage2MockCloudServer implements AutoCloseable {
      */
     void setScore(String eventId, int score) {
         scoreOverrides.put(eventId, score);
+    }
+
+    /**
+     * 按先进先出顺序为后续 {@code score_batch} 调用（含同分支修复轮次）注入原始助手回复文本。
+     *
+     * @param rawAssistantContent 直接放入 {@code choices[0].message.content} 的原始字符串
+     */
+    void enqueueRawScoreResponse(String rawAssistantContent) {
+        scriptedScoreContents.add(rawAssistantContent);
     }
 
     /**
@@ -134,7 +146,7 @@ final class Stage2MockCloudServer implements AutoCloseable {
             List<JsonNode> prefix = size > 1
                     ? java.util.stream.IntStream.range(0, size - 1).mapToObj(messages::get).toList()
                     : List.of();
-            JsonNode suffixPayload = parseSuffixPayload(size > 0 ? messages.get(size - 1) : null);
+            JsonNode suffixPayload = findOperationPayload(messages);
             String operation = suffixPayload.path("operation").asText("unknown");
             calls.add(new RecordedModelCall(raw, body, operation, prefix));
 
@@ -148,9 +160,13 @@ final class Stage2MockCloudServer implements AutoCloseable {
                 holdFirstExecuteLatch.await(10, TimeUnit.SECONDS);
             }
 
-            String assistantContent = "score_batch".equals(operation)
-                    ? buildScoreBatchContent(suffixPayload.path("input"))
-                    : buildExecuteContent(suffixPayload.path("input"));
+            String assistantContent;
+            if ("score_batch".equals(operation)) {
+                String scripted = scriptedScoreContents.poll();
+                assistantContent = scripted != null ? scripted : buildScoreBatchContent(suffixPayload.path("input"));
+            } else {
+                assistantContent = buildExecuteContent(suffixPayload.path("input"));
+            }
             boolean stream = body.path("stream").asBoolean(false);
             if (stream) {
                 sendStreamResponse(exchange, assistantContent);
@@ -166,7 +182,26 @@ final class Stage2MockCloudServer implements AutoCloseable {
     }
 
     /**
-     * 从末条消息的 content 字段解析协议载荷 JSON。
+     * 从消息序列末尾向前查找含 {@code operation} 的协议载荷，兼容同分支修复轮次末条为校验反馈的场景。
+     *
+     * @param messages 请求的 {@code messages} 数组
+     * @return 解析后的 JSON 节点，未找到时返回空对象
+     */
+    private static JsonNode findOperationPayload(JsonNode messages) {
+        if (messages == null || !messages.isArray()) {
+            return MAPPER.createObjectNode();
+        }
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            JsonNode parsed = parseSuffixPayload(messages.get(i));
+            if (parsed.has("operation")) {
+                return parsed;
+            }
+        }
+        return MAPPER.createObjectNode();
+    }
+
+    /**
+     * 从单条消息的 content 字段解析协议载荷 JSON。
      *
      * @param lastMessage 请求消息数组末项
      * @return 解析后的 JSON 节点，解析失败时返回空对象
