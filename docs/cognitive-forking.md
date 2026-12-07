@@ -4,7 +4,9 @@
 
 ## Alpha 的单 MASTER 多任务约定（2026-12-07）
 
-Alpha 由一个 MASTER 处理所有会话任务。每次评分、取证、执行或空闲整理都在同一个推理槽中，从目标受众已核验的共享前缀加上本次用途的后缀，构成一次调用期内的短时分支。轮到另一项任务时，从其已提交动作、证据和检查点恢复。Memory v2 的调用角色也收口为 `MASTER`，具体操作仍逐项核验凭据、主体、来源与受众。旧版 Worker 角色的来源和配套升级规则见[单 MASTER 与 Memory v2 过渡契约](alpha-master-memory-contract.md)。
+Alpha 由一个 MASTER 处理所有会话任务。每次评分、取证、执行或空闲整理都在同一个推理槽中，从目标受众已核验的共享前缀加上本次用途的后缀，构成本次操作的短时分支。评分 JSON 不合格时，分支接收自己的上一轮答复及校验错误。含首次调用默认共 3 次，可在 Alpha 配置中设置 `maxScoreAttempts`。耗尽后仅作废本次评分并记录 FATAL，实例继续调度。[评分回复示例与修复规则](alpha-stage2-foreground-contract.md#评分-json-与同一分支修复)
+
+轮到另一项任务时，从其已提交动作、证据和检查点恢复。Memory v2 的调用角色也收口为 `MASTER`，具体操作仍逐项核验凭据、主体、来源与受众。旧版 Worker 角色的来源和配套升级规则见[单 MASTER 与 Memory v2 过渡契约](alpha-master-memory-contract.md)。
 
 ## 本次运行规格
 
