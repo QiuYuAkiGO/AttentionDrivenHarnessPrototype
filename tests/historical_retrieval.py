@@ -18,7 +18,7 @@ def scoped(route, scope=SCOPE, **fields):
 
 
 def test_temporal_commitment_replay():
-    pair = ServicePair(ROOT.parent / "neuralcloud-harness")
+    pair = ServicePair(None)
     try:
         pair.memory()
         assertion = dict(

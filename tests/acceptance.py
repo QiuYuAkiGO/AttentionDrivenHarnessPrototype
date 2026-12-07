@@ -251,19 +251,20 @@ class Relay(BaseHTTPRequestHandler):
 
 class ServicePair:
     """拉起真实的 Memory 与 Harness 两个正式 JVM 入口，管理隔离证据目录、OpenAPI 契约校验与审计查询。"""
-    def __init__(self, harness, *, ports=None, ledger=None, audit_dir=None):
+    def __init__(self, harness=None, *, ports=None, ledger=None, audit_dir=None):
         self.out = ROOT / "target" / "acceptance" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         try:
             self.out.mkdir(parents=True)
         except FileExistsError:
             self.out = Path(tempfile.mkdtemp(prefix=self.out.name+"-", dir=self.out.parent))
-        self.harness = harness.resolve()
+        self.harness = harness.resolve() if harness is not None else None
         def artifact(project):
             pom = ElementTree.parse(project / "pom.xml").getroot()
             return project / "target" / (pom.findtext("{*}artifactId")+"-"+pom.findtext("{*}version")+".jar")
         self.memjar = artifact(ROOT)
-        self.hjar = artifact(self.harness / "java")
-        self.jar_hashes={j.name:hashlib.sha256(j.read_bytes()).hexdigest() for j in (self.memjar,self.hjar)}
+        self.hjar = artifact(self.harness / "java") if self.harness is not None else None
+        jars = (self.memjar, self.hjar) if self.hjar is not None else (self.memjar,)
+        self.jar_hashes={j.name:hashlib.sha256(j.read_bytes()).hexdigest() for j in jars}
         self.native_args = []
         if os.name == "nt" and platform.machine().lower() in ("amd64", "x86_64"):
             # Windows 下预先从 JAR 解压同一份未修改的 sqlitejdbc.dll 到隔离目录，避免两个 JVM 并发解压临时 DLL 冲突。
