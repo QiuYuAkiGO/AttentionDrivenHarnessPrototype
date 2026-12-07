@@ -100,18 +100,24 @@ class AlphaStage2SendTimeoutTest {
                                 "2026-12-07T10:10:00Z", "2026-12-07T10:10:01Z", "十秒超时测试", null)),
                         TIMEOUT).path("event_id").asText();
                 pollProgress(run1, evTimeout, n -> n.path("actions").size() >= 1, Duration.ofSeconds(10));
+                long deliveredAtNanos = System.nanoTime();
                 actionKey = run1.sendAndReadJson(nextSendJson("group", ALLOWED_GROUP_ID), TIMEOUT)
                         .path("action_key").asText();
 
-                // 中途上报一次 UNKNOWN，核验不会重置 10 秒计时。
-                Thread.sleep(1000);
+                // 在交付约 5 秒时上报 UNKNOWN：若实现提前失败或被 UNKNOWN 重置为再等 10 秒（约 15 秒才超时），均可被时间窗口区分。
+                Thread.sleep(5_000);
+                assertTrue(findTimeoutErrorLogs(run1, actionKey).isEmpty(), "交付 5 秒内不得提前超时");
                 assertEquals("ATTEMPTED", run1.sendAndReadJson(
                         sendResultJson("group", ALLOWED_GROUP_ID, actionKey, "UNKNOWN", null, null), TIMEOUT)
                         .path("delivery").asText());
 
-                // 不再发任何请求，等待超过 10 秒后由定时结算自动输出唯一一条 SEND_TIMEOUT ERROR。
-                JsonNode errLog = pollTimeoutErrorLog(run1, actionKey, Duration.ofSeconds(14));
-                assertNotNull(errLog, "超过 10 秒无有效回执应自动结算并在 stderr 输出 SEND_TIMEOUT ERROR");
+                // 不再发任何请求，在首次交付起计 13 秒内（给进程调度留 3 秒余量，远早于 UNKNOWN 续时后的 15 秒）须自动结算超时。
+                long remainingMs = Math.max(1_000L, 13_000L - Duration.ofNanos(System.nanoTime() - deliveredAtNanos).toMillis());
+                JsonNode errLog = pollTimeoutErrorLog(run1, actionKey, Duration.ofMillis(remainingMs));
+                long elapsedMs = Duration.ofNanos(System.nanoTime() - deliveredAtNanos).toMillis();
+                assertNotNull(errLog, "超过 10 秒无有效回执应在原截止窗口内自动结算并输出 SEND_TIMEOUT ERROR（UNKNOWN 不得续时）");
+                assertTrue(elapsedMs >= 9_800L && elapsedMs <= 13_000L,
+                        "超时结算时刻须落在首次交付后 [9.8s, 13.0s] 窗口内，实际为 " + elapsedMs + "ms");
                 assertEquals("ERROR", errLog.path("level").asText());
                 assertEquals("SEND_TIMEOUT", errLog.path("code").asText());
                 assertEquals(actionKey, errLog.path("action_key").asText());
