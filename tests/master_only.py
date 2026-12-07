@@ -63,8 +63,8 @@ class MemoryMasterOnlyContractTest(unittest.TestCase):
                 self.assertEqual(200, st)
                 self.assertEqual("DURABLE", rcp["status"])
 
-                st, chg = srv.get("/v2/changes", {"since_seq": 0, "limit": 20})
-                self.assertEqual(200, st)
+                st, chg = srv.get("/v2/changes", {"stream_id": health["stream_id"], "after": 0, "limit": 20})
+                self.assertEqual(200, st, chg)
                 self.assertTrue(chg["items"])
 
                 # 3. /v2/visibility-grants
@@ -356,12 +356,15 @@ class MemoryMasterOnlyContractTest(unittest.TestCase):
                     "context": make_context(GROUP_CONV, "100001"), "kind": "HISTORY",
                     "targets": [{"record_id": rec_id, "revision": 1}], "use": "READ",
                 })
+                self.assertEqual(200, st, rd_r)
                 self.assertEqual("ONLINE", rd_r["items"][0]["status"])
+                self.assertEqual("READ", rd_r["items"][0]["use"])
 
                 st, rd_c = srv.post("/v2/read", {
                     "context": make_context(GROUP_CONV, "100001"), "kind": "HISTORY",
                     "targets": [{"record_id": rec_id, "revision": 1}], "use": "CITE",
                 })
+                self.assertEqual(200, st, rd_c)
                 self.assertEqual("NOT_FOUND", rd_c["items"][0]["status"])
 
                 # 非原作者试图撤权 -> 403 FORBIDDEN。

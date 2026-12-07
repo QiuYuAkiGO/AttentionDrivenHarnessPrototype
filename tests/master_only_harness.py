@@ -33,6 +33,16 @@ NORMAL_TOKEN = "normal-service-token-0123456789abcdef0123456789"
 GRANT_TOKEN = "author-channel-token-fedcba9876543210fedcba9876"
 
 
+def jdk_tool(name: str) -> str:
+    """优先使用 JAVA_HOME 下的 JDK 工具，回落到 PATH。"""
+    java_home = os.environ.get("JAVA_HOME")
+    if java_home:
+        candidate = Path(java_home) / "bin" / name
+        if candidate.exists():
+            return str(candidate)
+    return name
+
+
 def free_port() -> int:
     """在回环地址申请一个临时可用 TCP 端口。"""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -69,7 +79,7 @@ def ensure_legacy_classes(fat_jar: Path) -> Path:
     if not java_files:
         raise RuntimeError("未在历史基线中找到 Java 源文件")
 
-    cmd = ["javac", "-encoding", "UTF-8", "-cp", str(fat_jar), "-d", str(classes_dir), *java_files]
+    cmd = [jdk_tool("javac"), "-encoding", "UTF-8", "-cp", str(fat_jar), "-d", str(classes_dir), *java_files]
     res = subprocess.run(cmd, check=False)
     if res.returncode != 0:
         raise RuntimeError(f"编译历史基线 {LEGACY_COMMIT} 失败")
@@ -108,12 +118,13 @@ class MemoryServer:
         env["NC_MEMORY_TOKEN"] = NORMAL_TOKEN
         env["NC_AUTHOR_BRIDGE"] = GRANT_TOKEN
 
+        java_bin = jdk_tool("java")
         if self.legacy_classes is not None:
             # 将历史基线类目录放在 fat JAR 之前，确保加载 a32faca8 的业务类并复用依赖库。
             cp = f"{self.legacy_classes.resolve()}{os.pathsep}{self.jar.resolve()}"
-            cmd = ["java", "-cp", cp, "neuralcloud.memory.MemoryMain", "--config", str(cfg.resolve())]
+            cmd = [java_bin, "-cp", cp, "neuralcloud.memory.MemoryMain", "--config", str(cfg.resolve())]
         else:
-            cmd = ["java", "-jar", str(self.jar.resolve()), "--config", str(cfg.resolve())]
+            cmd = [java_bin, "-jar", str(self.jar.resolve()), "--config", str(cfg.resolve())]
 
         self.proc = subprocess.Popen(
             cmd,
