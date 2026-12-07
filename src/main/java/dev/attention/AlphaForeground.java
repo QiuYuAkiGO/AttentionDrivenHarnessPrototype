@@ -417,7 +417,6 @@ final class AlphaForeground implements AutoCloseable {
         throw new ScoreFormat(field + "validMinutes", "必须是正整数");
       Instant dispatched = call.repair().dispatched();
       Instant expiry = dispatched.plusSeconds(life.intValue() * 60L);
-      if (!expiry.isAfter(now)) throw new IllegalArgumentException("scores expired");
       batch.put(id, new Score(importance.intValue(), urgency.intValue(), ir.doubleValue(),
           ur.doubleValue(), dispatched, expiry));
       var nudges = row.path("nudgeTargets");
@@ -432,6 +431,11 @@ final class AlphaForeground implements AutoCloseable {
       } catch (IllegalArgumentException invalid) {
         throw new ScoreFormat(field + invalid.getMessage(), "需要符合时间和相对时间字段约定");
       }
+    }
+    // 格式正确但已过期的评分不再沿用原时间和修复对话，下一轮从新现场开始。
+    if (batch.values().stream().anyMatch(score -> !score.expires().isAfter(now))) {
+      if (call.repair().attempts() > 0) store.clearScoreRepair(call.score().id());
+      return;
     }
     ledger.transaction(() -> {
       if (call.repair().attempts() > 0) store.clearScoreRepair(call.score().id());
