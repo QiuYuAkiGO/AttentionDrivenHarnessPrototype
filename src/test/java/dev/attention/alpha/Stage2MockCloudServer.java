@@ -46,9 +46,14 @@ final class Stage2MockCloudServer implements AutoCloseable {
     private final Map<String, Integer> scoreOverrides = new ConcurrentHashMap<>();
     private final Queue<String> scriptedScoreContents = new ConcurrentLinkedQueue<>();
     private volatile long responseDelayMs = 0L;
+    private volatile int validMinutes = 10;
     private volatile CountDownLatch holdFirstExecuteLatch;
     private volatile CountDownLatch firstExecuteEnteredLatch;
     private final AtomicInteger executeCounter = new AtomicInteger(0);
+    private final AtomicInteger scoreCounter = new AtomicInteger(0);
+    private volatile int holdScoreCallNumber = -1;
+    private volatile CountDownLatch scoreHeldEnteredLatch;
+    private volatile CountDownLatch scoreHeldReleaseLatch;
 
     /**
      * 启动绑定到回环随机端口的模拟云端推理服务器。
@@ -88,6 +93,28 @@ final class Stage2MockCloudServer implements AutoCloseable {
      */
     void enqueueRawScoreResponse(String rawAssistantContent) {
         scriptedScoreContents.add(rawAssistantContent);
+    }
+
+    /**
+     * 设置默认构造的评分响应中的 {@code validMinutes} 正整数有效期。
+     *
+     * @param minutes 有效分钟数
+     */
+    void setValidMinutes(int minutes) {
+        this.validMinutes = minutes;
+    }
+
+    /**
+     * 配置门栓以阻塞第 {@code callNumber} 次 {@code score_batch} 调用（从 1 开始计数），用于制造重启边界。
+     *
+     * @param callNumber   需要阻塞的评分调用序号
+     * @param enteredLatch 进入该次调用时触发的门栓
+     * @param releaseLatch 释放该次调用的门栓
+     */
+    void holdScoreCall(int callNumber, CountDownLatch enteredLatch, CountDownLatch releaseLatch) {
+        this.holdScoreCallNumber = callNumber;
+        this.scoreHeldEnteredLatch = enteredLatch;
+        this.scoreHeldReleaseLatch = releaseLatch;
     }
 
     /**
@@ -162,6 +189,13 @@ final class Stage2MockCloudServer implements AutoCloseable {
 
             String assistantContent;
             if ("score_batch".equals(operation)) {
+                int sc = scoreCounter.incrementAndGet();
+                if (sc == holdScoreCallNumber && scoreHeldReleaseLatch != null) {
+                    if (scoreHeldEnteredLatch != null) {
+                        scoreHeldEnteredLatch.countDown();
+                    }
+                    scoreHeldReleaseLatch.await(15, TimeUnit.SECONDS);
+                }
                 String scripted = scriptedScoreContents.poll();
                 assistantContent = scripted != null ? scripted : buildScoreBatchContent(suffixPayload.path("input"));
             } else {
@@ -240,7 +274,7 @@ final class Stage2MockCloudServer implements AutoCloseable {
                 item.put("baseUrgency", score);
                 item.put("importanceRatePerMin", 0.0);
                 item.put("urgencyRatePerMin", 0.0);
-                item.put("validMinutes", 10);
+                item.put("validMinutes", validMinutes);
                 item.put("rationale", "mock-cloud-score");
             }
         }

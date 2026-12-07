@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static dev.attention.alpha.AlphaTestSupport.*;
 import static dev.attention.alpha.Stage2TestSupport.*;
@@ -193,6 +195,73 @@ class AlphaStage2ScoreFormatRepairTest {
                         .count();
                 assertEquals(beforeRestartCalls, afterRestartCalls, "重启后不得重开已作废的评分操作");
                 assertTrue(findFatalLogs(run2, "SCORE_FORMAT_EXHAUSTED").isEmpty(), "重启后不得重复输出同一致命日志");
+                run2.closeStdin();
+                assertEquals(0, run2.waitForExit(TIMEOUT));
+            }
+        }
+    }
+
+    /**
+     * 边界用例：首轮格式错误已落盘，超过 1 分钟后重启收到格式正确但 {@code validMinutes=1} 的修复结果时，
+     * 须将该过时修复分支直接丢弃，后续以新现场重新打分（不再携带旧错误原文）并顺利完成任务，避免死循环阻塞。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void discardsExpiredRepairBranchAfterRestartAndRescoresFreshlyWithoutLoop(@TempDir Path tempDir) throws Exception {
+        try (Stage2MockMemoryV2Server mem = new Stage2MockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
+             Stage2MockCloudServer cloud = new Stage2MockCloudServer()) {
+            String grpConv = groupConversationId(ALLOWED_GROUP_ID);
+            String evId = MockMemoryV2Server.computeEventId(grpConv, "m-score-stale-1");
+            String staleBadOutput = "stale-bad-json-marker";
+            cloud.enqueueRawScoreResponse(staleBadOutput);
+            cloud.setValidMinutes(1);
+
+            CountDownLatch attempt2Entered = new CountDownLatch(1);
+            CountDownLatch attempt2Release = new CountDownLatch(1);
+            cloud.holdScoreCall(2, attempt2Entered, attempt2Release);
+
+            Path modelCfg = writeCloudModelConfig(tempDir, cloud.url());
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
+                    stage2Config("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
+
+            // 第一阶段：首轮返回非法 JSON 并持久保存修复状态；在进入第 2 轮修复请求时关闭进程模拟跨分钟重启。
+            try (AlphaProcessHarness run1 = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", run1.readStdoutJson(TIMEOUT).path("type").asText());
+                ObjectNode msg = receiveNode("group", ALLOWED_GROUP_ID, "100001", "m-score-stale-1",
+                        "2026-12-07T09:20:00Z", "2026-12-07T09:20:01Z", "跨分钟修复过时测试", null);
+                assertEquals("DURABLE", run1.sendAndReadJson(
+                        AlphaProcessHarness.MAPPER.writeValueAsString(msg), TIMEOUT).path("state").asText());
+                assertTrue(attempt2Entered.await(10, TimeUnit.SECONDS), "首轮错误保存后应发起第 2 轮修复请求");
+                run1.close();
+            } finally {
+                attempt2Release.countDown();
+            }
+
+            // 等待超过 1 分钟，使首轮时刻 + validMinutes=1 在重启后必然过期。
+            Thread.sleep(61_000);
+            int callsBeforeRun2 = cloud.calls().size();
+
+            // 第二阶段：重启后服务端返回格式正确且 validMinutes=1 的评分，旧过时修复须被丢弃并开启新分支完成任务。
+            try (AlphaProcessHarness run2 = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", run2.readStdoutJson(TIMEOUT).path("type").asText());
+                JsonNode done = pollProgress(run2, evId,
+                        n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(15));
+                assertEquals("DONE", done.path("state").asText(), "丢弃过时修复后须按新现场完成任务，不得无限循环");
+
+                List<Stage2MockCloudServer.RecordedModelCall> run2ScoreCalls = cloud.calls()
+                        .subList(callsBeforeRun2, cloud.calls().size()).stream()
+                        .filter(c -> "score_batch".equals(c.operation()))
+                        .toList();
+                assertTrue(run2ScoreCalls.size() >= 1 && run2ScoreCalls.size() <= 3,
+                        "重启后应有限次内丢弃过时修复并完成新分支评分，实际调用次数: " + run2ScoreCalls.size());
+                // 最后一次成功的评分请求须为新现场分支，不得再夹带旧分支的助手错误原文。
+                assertFalse(run2ScoreCalls.getLast().rawBody().contains(staleBadOutput),
+                        "新现场评分分支不得携带已丢弃旧分支的错误原文");
+                assertTrue(findFatalLogs(run2, "SCORE_FORMAT_EXHAUSTED").isEmpty(),
+                        "过时修复被丢弃不属于格式耗尽，不应输出 SCORE_FORMAT_EXHAUSTED");
+
                 run2.closeStdin();
                 assertEquals(0, run2.waitForExit(TIMEOUT));
             }
