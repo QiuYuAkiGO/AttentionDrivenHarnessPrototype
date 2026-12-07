@@ -16,8 +16,16 @@ record AlphaEvent(
   private static final Pattern TIME = Pattern.compile(
       "[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}"
           + "(?:\\.[0-9]{1,9})?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})");
-  private static final Set<String> FIELDS = Set.of("op", "account_id", "chat_type", "chat_id",
-      "sender_id", "message_id", "occurred_at", "received_at", "content", "reply_to_message_id");
+  static final Set<String> ENVELOPE = Set.of("op", "account_id", "chat_type", "chat_id",
+      "sender_id", "message_id", "occurred_at", "received_at");
+  private static final Set<String> FIELDS = fields("content", "reply_to_message_id");
+
+  /** 生成含可信信封与操作专属字段的白名单。 */
+  static Set<String> fields(String... extras) {
+    var fields = new java.util.HashSet<>(ENVELOPE);
+    fields.addAll(java.util.List.of(extras));
+    return Set.copyOf(fields);
+  }
 
   // 白名单先于正文校验，范围外的消息不进入账本或 Memory。
   /**
@@ -25,6 +33,11 @@ record AlphaEvent(
    * @return 准入的事件，或在事件不属于当前处理范围时返回 {@code null}
    */
   static AlphaEvent admit(JsonNode frame, AlphaConfig config) {
+    return admit(frame, config, FIELDS, true);
+  }
+
+  /** 共同核对原文与控制命令的认证信封，范围外返回空值。 */
+  static AlphaEvent admit(JsonNode frame, AlphaConfig config, Set<String> fields, boolean message) {
     String account = matching(frame, "account_id", AlphaConfig.ACCOUNT);
     if (!account.equals(config.account())) return null;
     String chatType = text(frame, "chat_type");
@@ -35,10 +48,11 @@ record AlphaEvent(
     String sender = matching(frame, "sender_id", AlphaConfig.ACCOUNT);
     if (sender.equals(account)) return null;
     if (chatType.equals("private") && !chatId.equals(sender)) throw invalid("sender_id");
-    validateFields(frame, FIELDS);
+    validateFields(frame, fields);
     return new AlphaEvent(account, chatType, chatId, sender, bounded(frame, "message_id", 128),
-        instant(frame, "occurred_at"), instant(frame, "received_at"), bounded(frame, "content", 32768),
-        frame.has("reply_to_message_id") ? bounded(frame, "reply_to_message_id", 128) : null);
+        instant(frame, "occurred_at"), instant(frame, "received_at"),
+        message ? bounded(frame, "content", 32768) : null,
+        message && frame.has("reply_to_message_id") ? bounded(frame, "reply_to_message_id", 128) : null);
   }
 
   /** 生成包含渠道、账号和会话类型的稳定会话标识。 */
@@ -54,6 +68,16 @@ record AlphaEvent(
     return "msg:" + Json.hash((conversation() + "\n" + channelMessageId).getBytes(StandardCharsets.UTF_8));
   }
 
+  /** 从认证信封建立对应角色的 Memory 上下文。 */
+  ObjectNode context(AlphaConfig config, String role) {
+    String conversation = conversation();
+    var context = Json.obj("character_id", config.character(), "conversation_id", conversation,
+        "session_id", conversation, "actor_id", sender, "role", role);
+    // 私聊授权依赖可信渠道的对端身份。
+    if (chatType.equals("private")) context.set("qq", Json.obj("account_id", account, "peer_id", chatId));
+    return context;
+  }
+
   /**
    * 构造 Memory v2 原文写入请求，将可信会话身份和已知回复引用写入载荷。
    * @param config 绑定的角色和写入源配置
@@ -61,11 +85,8 @@ record AlphaEvent(
    */
   ObjectNode ingest(AlphaConfig config, JsonNode reply) {
     String conversation = conversation();
-    ObjectNode context = Json.obj("character_id", config.character(), "conversation_id", conversation,
-        "session_id", conversation, "actor_id", sender, "role", "ROUTER");
+    ObjectNode context = context(config, "ROUTER");
     boolean privateChat = chatType.equals("private");
-    // 私聊带可信对端身份，群聊不具备该身份，不能作为私聊授权上下文。
-    if (privateChat) context.set("qq", Json.obj("account_id", account, "peer_id", chatId));
     ObjectNode channel = Json.obj("platform", "qq", "type", privateChat ? "qq_private" : "qq_group",
         "account_id", account, "sender_id", sender, "message_id", messageId,
         "conversation_id", conversation);
@@ -101,14 +122,14 @@ record AlphaEvent(
   }
 
   /** 读取有长度上限且非空白的信封文本字段。 */
-  private static String bounded(JsonNode frame, String field, int max) {
+  static String bounded(JsonNode frame, String field, int max) {
     String value = text(frame, field);
     if (!AlphaConfig.validText(value, max)) throw invalid(field);
     return value;
   }
 
   /** 解析带时区的 RFC 3339 时间为 UTC 瞬间，供写入和重投比较。 */
-  private static Instant instant(JsonNode frame, String field) {
+  static Instant instant(JsonNode frame, String field) {
     try {
       return OffsetDateTime.parse(matching(frame, field, TIME)).toInstant();
     } catch (DateTimeParseException e) {

@@ -22,7 +22,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Alpha 会话进程，协调命令行输入、本地入账和 Memory 回执对账。 */
 final class AlphaSession {
-  private static final Pattern EVENT_ID = Pattern.compile("msg:[0-9a-f]{64}");
+  private static final Pattern EVENT_ID = Pattern.compile("(?:msg|cmd):[0-9a-f]{64}");
   private static final Set<String> STATUS_FIELDS = Set.of("op", "event_id");
   private static final String CONFLICT = "EVENT_ID_CONTENT_CONFLICT";
   private static final Input EOF = new Input(null, null);
@@ -169,6 +169,7 @@ final class AlphaSession {
       return switch (AlphaEvent.text(frame, "op")) {
         case "receive" -> receive(frame);
         case "status" -> status(frame);
+        case "grant", "revoke", "correct" -> control(frame, AlphaEvent.text(frame, "op"));
         default -> invalid("op");
       };
     } catch (AlphaEvent.InvalidInput e) {
@@ -200,6 +201,23 @@ final class AlphaSession {
     return ledger.find(key).result("receive");
   }
 
+  /** 受理并对账认证信封内的控制命令，同键保留原操作和载荷。 */
+  private JsonNode control(JsonNode frame, String operation) throws SQLException, InterruptedException {
+    var control = AlphaControl.admit(frame, config, operation);
+    if (control == null) return Json.obj("type", "ignored", "code", "OUT_OF_SCOPE");
+    String key = control.key();
+    var entry = ledger.find(key);
+    if (entry != null) {
+      if (entry.path().equals(control.path()) && Json.parse(entry.request()).equals(control.request()))
+        return entry.result(operation);
+      ledger.markConflict(key);
+      return result(operation, key, "CONFLICT").put("code", CONFLICT);
+    }
+    ledger.insert(control);
+    if (control.refusal() == null) post(ledger.find(key));
+    return ledger.find(key).result(operation);
+  }
+
   /** 只读查询事件状态，并对已移出白名单的会话隐藏其历史状态。 */
   private JsonNode status(JsonNode frame) throws SQLException {
     AlphaEvent.validateFields(frame, STATUS_FIELDS);
@@ -216,7 +234,7 @@ final class AlphaSession {
     if (needsHandshake && !verifyMemory(entry)) return;
     if (!entry.sent()) ledger.markSent(entry.key());
     var response = memory.ingest(entry);
-    var receipt = memory.receipt(entry.key(), response);
+    var receipt = memory.receipt(entry, response);
     if (receipt != null) {
       ledger.complete(entry.key(), "DURABLE", receipt);
     } else if (response.status() == 409 && response.code().equals(CONFLICT)) {
@@ -235,7 +253,7 @@ final class AlphaSession {
   private void reconcile(AlphaLedger.Entry entry) throws SQLException, InterruptedException {
     if (!verifyMemory(entry)) return;
     var response = memory.lookup(entry.key());
-    var receipt = memory.receipt(entry.key(), response);
+    var receipt = memory.receipt(entry, response);
     if (receipt != null) {
       // 绑定前的回执不能证明正文一致，交回同一路径让 Memory 判定重放。
       if (entry.sent() && receipt.path("seq").longValue() > binding.head())

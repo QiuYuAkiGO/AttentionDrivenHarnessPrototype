@@ -128,6 +128,18 @@ final class AlphaLedger implements AutoCloseable {
         event.received().toString(), INGEST, Json.str(command));
   }
 
+  /** 在同一写入中冻结控制命令及其本地受理状态。 */
+  void insert(AlphaControl control) throws SQLException {
+    var event = control.event();
+    String state = control.refusal() == null ? "PENDING" : "REFUSED";
+    var details = control.refusal() == null ? Json.obj() : Json.obj("code", control.refusal());
+    update("""
+        INSERT INTO events (event_id,chat_type,chat_id,first_received_at,path,request,state,details)
+        VALUES (?,?,?,?,?,?,?,?)
+        """, control.key(), event.chatType(), event.chatId(), event.received().toString(),
+        control.path(), Json.str(control.request()), state, Json.str(details));
+  }
+
   /** 在首次投递前持久记录写入尝试，供崩溃后判断回执归属。 */
   void markSent(String key) throws SQLException {
     update("UPDATE events SET sent=1 WHERE event_id=?", key);
@@ -165,7 +177,10 @@ final class AlphaLedger implements AutoCloseable {
       statement.setLong(1, System.currentTimeMillis());
       try (var rows = statement.executeQuery()) {
         while (rows.next()) {
-          if (config.allows(rows.getString("chat_type"), rows.getString("chat_id"))) return read(rows);
+          if (!config.allows(rows.getString("chat_type"), rows.getString("chat_id"))) continue;
+          // 撤下渠道凭据后暂停恢复授撤权，普通入账仍可继续。
+          if (config.grantToken() == null && rows.getString("path").startsWith(AlphaControl.GRANTS)) continue;
+          return read(rows);
         }
         return null;
       }

@@ -12,13 +12,15 @@ import java.util.regex.Pattern;
 /** Alpha 启动配置，保存已校验的本地目录、Memory 连接信息和入站会话范围。 */
 record AlphaConfig(
     Path directory, URI memory, String character, String source, String token,
-    String account, Set<String> groups, Set<String> peers) {
+    String account, Set<String> groups, Set<String> peers, String grantToken,
+    String provider, Path modelConfig) {
   static final Pattern ACCOUNT = Pattern.compile("[1-9][0-9]{4,15}");
   static final Pattern GROUP = Pattern.compile("[1-9][0-9]{0,19}");
   private static final Pattern ORIGIN = Pattern.compile("http://127\\.0\\.0\\.1:[0-9]{1,5}");
   private static final Set<String> KEYS = Set.of("dataDirectory", "memoryBaseUrl",
       "characterId", "sourceInstance", "accessTokenEnv", "accountId",
-      "allowedGroupIds", "allowedPrivatePeerIds", "adapter");
+      "allowedGroupIds", "allowedPrivatePeerIds", "adapter", "grantAccessTokenEnv",
+      "provider", "modelConfig");
 
   /**
    * 读取 UTF-8 properties，校验 Alpha 启动参数并从环境解析 Memory 凭据。
@@ -58,15 +60,41 @@ record AlphaConfig(
     if (!character.matches("[A-Za-z0-9_-]{1,128}")) throw invalid("characterId");
     String source = required(props, "sourceInstance");
     if (!validText(source, 128)) throw invalid("sourceInstance");
-    String env = required(props, "accessTokenEnv");
-    if (env.indexOf('=') >= 0 || env.indexOf(0) >= 0) throw invalid("accessTokenEnv");
-    String token = System.getenv(env);
-    if (token == null || !token.matches("[\\x21-\\x7e]+")) throw invalid("accessTokenEnv");
+    String token = token(props, "accessTokenEnv");
+    String grantToken = props.containsKey("grantAccessTokenEnv")
+        ? token(props, "grantAccessTokenEnv") : null;
+    if (token.equals(grantToken)) throw invalid("grantAccessTokenEnv");
+    String provider = props.getProperty("provider", "mock");
+    if (!Set.of("mock", "cloud").contains(provider)) throw invalid("provider");
+    Path modelConfig = null;
+    if (props.containsKey("modelConfig")) {
+      try {
+        modelConfig = path.getParent().resolve(required(props, "modelConfig")).normalize();
+      } catch (java.nio.file.InvalidPathException e) {
+        throw invalid("modelConfig");
+      }
+    }
     String account = required(props, "accountId");
     if (!ACCOUNT.matcher(account).matches()) throw invalid("accountId");
     if (!props.getProperty("adapter", "mock").equals("mock")) throw invalid("adapter");
     return new AlphaConfig(directory, memory, character, source, token, account,
-        allowlist(props, "allowedGroupIds", GROUP), allowlist(props, "allowedPrivatePeerIds", ACCOUNT));
+        allowlist(props, "allowedGroupIds", GROUP), allowlist(props, "allowedPrivatePeerIds", ACCOUNT),
+        grantToken, provider, modelConfig);
+  }
+
+  /** 读取指定环境变量中的 HTTP 凭据，不在错误中附带凭据值。 */
+  private static String token(Properties props, String key) {
+    String env = required(props, key);
+    if (env.indexOf('=') >= 0 || env.indexOf(0) >= 0) throw invalid(key);
+    String value = System.getenv(env);
+    if (value == null || !value.matches("[\\x21-\\x7e]+")) throw invalid(key);
+    return value;
+  }
+
+  /** 校验目标标识属于绑定账号和当前白名单。 */
+  boolean allowsConversation(String conversation) {
+    return groups.stream().anyMatch(id -> conversation.equals("group:onebot:" + account + ":" + id))
+        || peers.stream().anyMatch(id -> conversation.equals("c2c:onebot:" + account + ":" + id));
   }
 
   /** 判断指定会话是否在本进程配置的群聊或私聊白名单中。 */
