@@ -2,6 +2,14 @@
 
 2026-11-22 · 适用于 `neuralcloud-memory` 与 `neuralcloud-harness` 两个仓库
 
+## 2026-12-07 · Attention Harness Alpha 过渡补丁
+
+Alpha 只保留一个 `MASTER`，以同一受众已核验的共享前缀和一次调用期内的上下文分支处理多任务。此补丁分支把所有含 context 的 HTTP 请求统一为 `context.role=MASTER`。旧角色在请求入口返回 400 `INVALID_INPUT`，错误字段为 `role`。普通操作与授撤权使用各自的凭据，原作者、会话受众、精确修订和来源依赖仍分别核验。Alpha 与 Memory 配套升级，原有持久命令和回执仅在本地恢复及回执比较时迁移角色字段。
+
+下文保留 11 月设计中 Master–Worker–Router 的职责划分，供重构追溯。后续权限模型需同时表达调用身份、允许的操作及目标受众，并延续既有账本与回执的恢复能力。补丁接口、历史例外的退出及新旧数据的可观察结果以[冻结的 Alpha 单 MASTER 契约](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/f8199e9bbb4c8189fe8a7e24a762eb70dfa3e76b/docs/alpha-master-memory-contract.md)为准。
+
+## 原始设计与验收记录
+
 阶段 0 和阶段 1 的 Java 实现及逐项实测记录见[首版验收报告](../acceptance/memory-v2-stage-0-1.md)。已发布的字段和响应见 [v2 OpenAPI](../../contracts/v2/openapi.json)。
 
 Memory v2 采用 **Java 21、Maven、SQLite**，以独立 JVM 常驻运行。Harness 继续作为 Java 控制面，通过 HTTP 调用 Memory。首版交付目标是两个真实服务走通同一会话的会议改期，能回答原安排、最新安排、消息来源，以及提醒是否已有执行回执。第 6 节列出了从首版到后续阶段的交付目标。
