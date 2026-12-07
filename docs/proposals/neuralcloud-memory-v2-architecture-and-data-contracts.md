@@ -4,9 +4,9 @@
 
 ## 2026-12-07 · Attention Harness Alpha 过渡补丁
 
-Alpha 只保留一个 `MASTER`，以同一受众已核验的共享前缀和一次调用期内的上下文分支处理多任务。此补丁分支把所有含 context 的 HTTP 请求统一为 `context.role=MASTER`。旧角色在请求入口返回 400 `INVALID_INPUT`，错误字段为 `role`。普通操作与授撤权使用各自的凭据，原作者、会话受众、精确修订和来源依赖仍分别核验。Alpha 与 Memory 配套升级，原有持久命令和回执仅在本地恢复及回执比较时迁移角色字段。
+Alpha 只保留一个 `MASTER`，以同一受众已核验的共享前缀和按一次业务操作隔离的短时上下文分支处理多任务。此补丁分支把所有含 context 的 HTTP 请求统一为 `context.role=MASTER`。旧角色在请求入口返回 400 `INVALID_INPUT`，错误字段为 `role`。普通操作与授撤权使用各自的凭据，原作者、会话受众、精确修订和来源依赖仍分别核验。Alpha 与 Memory 配套升级，原有持久命令和回执仅在本地恢复及回执比较时迁移角色字段。
 
-下文保留 11 月设计中 Master–Worker–Router 的职责划分，供重构追溯。后续权限模型需同时表达调用身份、允许的操作及目标受众，并延续既有账本与回执的恢复能力。补丁接口、历史例外的退出及新旧数据的可观察结果以[冻结的 Alpha 单 MASTER 契约](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/f8199e9bbb4c8189fe8a7e24a762eb70dfa3e76b/docs/alpha-master-memory-contract.md)为准。
+下文保留 11 月设计中 Master–Worker–Router 的职责划分，供重构追溯。后续权限模型需同时表达调用身份、允许的操作及目标受众，并延续既有账本与回执的恢复能力。补丁接口、历史例外的退出及新旧数据的可观察结果以[冻结的 Alpha 单 MASTER 契约](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/a6b5283758092857f3062d20c8b34dea34ea977b/docs/alpha-master-memory-contract.md)为准。
 
 ## 原始设计与验收记录
 
