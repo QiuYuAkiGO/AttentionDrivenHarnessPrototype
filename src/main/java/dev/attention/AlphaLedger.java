@@ -1,7 +1,10 @@
 package dev.attention;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -62,32 +65,29 @@ final class AlphaLedger implements AutoCloseable {
   /** 打开已持有目录锁的本地 SQLite 账本并初始化持久化表。 */
   static AlphaLedger open(Path directory) throws SQLException {
     Connection db = DriverManager.getConnection("jdbc:sqlite:" + directory.resolve("alpha.sqlite"));
-    try (var sql = db.createStatement()) {
-      sql.execute("PRAGMA journal_mode=WAL");
-      sql.execute("PRAGMA synchronous=FULL");
-      sql.execute("""
-          CREATE TABLE IF NOT EXISTS binding (
-            singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-            character TEXT NOT NULL, source TEXT NOT NULL, account TEXT NOT NULL,
-            stream TEXT NOT NULL, initial_head INTEGER NOT NULL
-          )
-          """);
-      // DURABLE is also the ready work item. Updating it and its receipt in one write
-      // leaves exactly one item for the next stage, even after a crash.
-      sql.execute("""
-          CREATE TABLE IF NOT EXISTS events (
-            event_id TEXT NOT NULL UNIQUE, chat_type TEXT NOT NULL, chat_id TEXT NOT NULL,
-            reply_id TEXT, first_received_at TEXT NOT NULL, path TEXT NOT NULL, request TEXT NOT NULL,
-            state TEXT NOT NULL DEFAULT 'PENDING', details TEXT NOT NULL DEFAULT '{}',
-            conflict_seen INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0,
-            retries INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0
-          )
-          """);
-      sql.execute("CREATE INDEX IF NOT EXISTS events_retry ON events(state, retry_at)");
+    try {
+      executeScript(db, "/sql/alpha-ledger-init.sql");
       return new AlphaLedger(db);
     } catch (SQLException e) {
       try { db.close(); } catch (SQLException close) { e.addSuppressed(close); }
       throw e;
+    }
+  }
+
+  /**
+   * 从 JAR 的类路径读取并执行 UTF-8 初始化脚本。
+   * @param db 当前账本连接
+   * @param resource SQL 脚本的绝对类路径
+   * @throws SQLException 脚本无法读取或执行时
+   */
+  private static void executeScript(Connection db, String resource) throws SQLException {
+    try (var input = AlphaLedger.class.getResourceAsStream(resource);
+         var statement = db.createStatement()) {
+      if (input == null) throw new IOException("缺少 SQL 资源 " + resource);
+      // SQLite JDBC 的 executeUpdate 会将完整脚本交给 SQLite 按顺序执行。
+      statement.executeUpdate(new String(input.readAllBytes(), UTF_8));
+    } catch (IOException | SQLException e) {
+      throw new SQLException("账本初始化脚本失败 " + resource, e);
     }
   }
 
@@ -140,12 +140,13 @@ final class AlphaLedger implements AutoCloseable {
 
   /** 原子保存最终状态和相应回执或拒绝详情。 */
   void complete(String key, String state, ObjectNode details) throws SQLException {
+    // DURABLE 同时是后续阶段的就绪标记，须与回执一起落账。
     update("UPDATE events SET state=?, details=? WHERE event_id=?", state, Json.str(details), key);
   }
 
   /** 启动校验通过后重置待写项的退避时间，使其可立即参加对账。 */
   void resetPendingSchedule() throws SQLException {
-    update("UPDATE events SET retries=0, retry_at=0 WHERE state='PENDING'");
+    executeScript(db, "/sql/alpha-ledger-reset-pending.sql");
   }
 
   /** 保存待写项的有界指数退避，让其他已就绪事件可以先处理。 */
