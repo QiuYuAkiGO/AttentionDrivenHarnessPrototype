@@ -1,6 +1,6 @@
 # 阶段 3B · 空闲整理、发布与恢复
 
-触发入口是普通 receive 和已核验的 Memory 变更。发布出口是[共享专题契约](alpha-stage3-topics-contract.md)的 current、openPage 和 wiki_status。Dreaming 只在前台空闲时使用全实例的一个推理槽。以下六项覆盖从事实登记到重启恢复的可观察行为。
+触发入口是普通 receive 和已核验的 Memory 变更。发布出口是[共享专题契约](alpha-stage3-topics-contract.md)的 current、openPage 和 wiki_status。Dreaming 在前台空闲时使用同一个 MASTER 和全实例共用的推理槽。分析与整理各从已核验的受众现场构造一次调用的短时上下文分支。调用角色、逐操作授权和旧数据恢复见[单 MASTER 与 Memory v2 过渡契约](alpha-master-memory-contract.md)。以下六项覆盖从事实登记到重启恢复的可观察行为。
 
 ## B1. 哪些材料会触发下一代
 
@@ -26,7 +26,7 @@
 
 先检查页名、链接、大小、每条事实的全部原始出处及受众。单页超限先按主题拆分并更新目录链接，单条陈述也无法合法表示时重新整理或保留失败；不能裁掉引用凑上限。先生成清单草稿，沿用上一版仍有效的主题名。先持久保存本代身份、暂存文件与哈希。每个请求及已获回执的子页引用落盘后，才按子页优先的顺序发出该请求；收齐实际页引用后填全清单。只有在同一代的内容、依赖和事件键完全相同时才能重试。
 
-每页调用 `POST /v2/candidates`：普通服务凭据、该受众的 `role=ORCHESTRATOR` context、配置的 source_instance、`event_id="wiki:"+scope_key+":"+generation_id+":"+页名`、冻结业务时刻 occurred_at、`kind=summary,author=MASTER,topic=页名,content=完整 Markdown`、清单指定的直接 source_refs。topic 页依赖原文，目录页依赖其直接子页。Memory 要求 1–128 个直接来源，所以 EMPTY 不提交候选。DURABLE 只说明该页在 Memory 持久存在，不能据此开放读端。
+每页调用 `POST /v2/candidates`：普通服务凭据、该受众的 `context.role=MASTER`、配置的 source_instance、`event_id="wiki:"+scope_key+":"+generation_id+":"+页名`、冻结业务时刻 occurred_at、`kind=summary,author=MASTER,topic=页名,content=完整 Markdown`、清单指定的直接 source_refs。这里的 author 标识候选作者，Memory 仍逐项核对当前受众对直接来源的 CITE 权限及精确修订。topic 页依赖原文，目录页依赖其直接子页。Memory 要求 1–128 个直接来源，所以 EMPTY 不提交候选。DURABLE 只说明该页在 Memory 持久存在，不能据此开放读端。
 
 响应丢失时按同一 source_instance/event_id 查询 receipts；确认 NOT_FOUND 后才重投同键同内容。返回的 ref 与 seq 存在本地构建记录。同键异内容或来源修订冲突不能靠换正文重试同一键，须废弃受影响代并重新取证。部分候选即使已被 Memory 自己索引，也不构成可交付原始证据。
 

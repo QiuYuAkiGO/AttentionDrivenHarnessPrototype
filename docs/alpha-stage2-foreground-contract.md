@@ -1,6 +1,6 @@
 # Alpha 阶段二 · 原作者权限、前台调度与渠道交付契约
 
-本契约接续阶段一的 UTF-8 JSONL 适配器、白名单和持久回执。阶段一的 `receive` 和 `status` 保持原来的响应。Memory 的 DURABLE 表示入账成功；对用户说“已发送”还需要对应渠道的成功回执。[阶段一契约](alpha-stage1-session-contract.md)
+本契约接续阶段一的 UTF-8 JSONL 适配器、白名单和持久回执。阶段一的 `receive` 和 `status` 保持原来的响应。所有含 context 的 Memory 请求均使用 `context.role=MASTER`。读写凭据、拒绝旧角色的错误、历史回执兼容及形成原因见[单 MASTER 与 Memory v2 过渡契约](alpha-master-memory-contract.md)。Memory 的 DURABLE 表示入账成功；对用户说“已发送”还需要对应渠道的成功回执。[阶段一契约](alpha-stage1-session-contract.md)
 
 ## 入口与观察出口
 
@@ -24,7 +24,7 @@
 
 ## 1. 原作者按修订授权
 
-`source_ref` 为 `{record_id,revision}`，ID 为 64 位小写十六进制串，revision 是正整数；`use` 只取 READ 或 CITE；`reason` 为 1–1024 码点的非空白字符串。仅真实原作者的白名单私聊可操作。Harness 用独立渠道凭据、可信私聊的 `qq={account_id,peer_id}`、`role=ORCHESTRATOR` 向 `POST /v2/visibility-grants` 发送请求。context 的角色主体、会话、发件人取本地绑定和信封。Memory 核对来源是同账号下由该私聊对端发出的 QQ observation、当前修订在线、目标有别于原会话。显示名和模型文字均不能证明作者身份。
+`source_ref` 为 `{record_id,revision}`，ID 为 64 位小写十六进制串，revision 是正整数；`use` 只取 READ 或 CITE；`reason` 为 1–1024 码点的非空白字符串。仅真实原作者的白名单私聊可操作。Harness 用独立渠道凭据、可信私聊的 `qq={account_id,peer_id}`、`context.role=MASTER` 向 `POST /v2/visibility-grants` 发送请求。context 的角色主体、会话、发件人取本地绑定和信封。Memory 核对来源是同账号下由该私聊对端发出的 QQ observation、当前修订在线、目标有别于原会话。显示名和模型文字均不能证明作者身份。
 
 成功回执的 record_id/revision 指向**被授权的原文**，grant_id 指向授权本身。READ 可让目标受众通过普通 Memory `POST /v2/read` 使用 `kind=HISTORY,use=READ` 查看到正文；该结果标记 `use=READ`。CITE 才允许原文进入目标受众的作答链路，且包含读取能力。所有权限绑定到该条原文、该精确修订、该目标会话。重复同一命令沿用原回执；另一个操作重复授予活跃的相同权利，保留 `GRANT_EXISTS`。
 
@@ -36,7 +36,7 @@
 
 ## 3. 更正与撤回原文
 
-更正来自原消息所在会话的认证事件。使用普通服务凭据和 `role=ROUTER,actor_id=sender_id`，目标须属于当前会话及发起人。向 `POST /v2/corrections` 传 source_ref.record_id、`expected_revision=source_ref.revision`、operation、reason 及其允许的替换字段。权限、状态、当前修订由 Memory 核验。REPLACE 与 RETRACT 成功都沿用来源 record_id，返回其新修订。先前精确修订的跨会话授权不会随原文升级。旧版本的修订冲突保留 `REVISION_CONFLICT`，不得改用当前版本号自动重试。
+更正来自原消息所在会话的认证事件。使用普通服务凭据和 `context.role=MASTER,actor_id=sender_id`。Memory 核对目标属于原会话且原写入主体与该 actor_id 相同，否则返回 403 FORBIDDEN。向 `POST /v2/corrections` 传 source_ref.record_id、`expected_revision=source_ref.revision`、operation、reason 及其允许的替换字段。权限、状态、当前修订由 Memory 核验。REPLACE 与 RETRACT 成功都沿用来源 record_id，返回其新修订。先前精确修订的跨会话授权不会随原文升级。旧版本的修订冲突保留 `REVISION_CONFLICT`，不得改用当前版本号自动重试。
 
 ## 4. 作答证据、共享前缀与最终复核
 
@@ -50,7 +50,7 @@
 
 ## 5. 主模型单槽与普通竞争（K2 / S1 / S5）
 
-每个 Alpha 实例全局最多一个有效的客户端模型调用，包括评分、执行和需要推理的取证规划。mock/cloud 以同一模型身份和会话快照组装共享前缀，只在后缀区分 `score_batch` 与 `execute` 等用途。沿用主线消息数组：前缀含人格与已提交现场，最后一条消息含 operation、instructions、input。同一冻结现场的前缀一致。score_batch 须一次给每个候选恰好一项有效评分（两轴 0–100 整数、两条有限的每分钟变化率、正整数有效分钟数）；整个批次验证后原子应用。execute 的 input 增加 `evidence` 数组，每项为本轮可用原文的 ref、text 和 source_refs。执行响应沿用 eventId、kind、index、value、checkpoint，在使用证据时另列 source_refs。模型端可从实际请求观察 operation、候选、当前焦点、本会话的已提交动作及检查点。批评分仅含该受众的候选；跨会话竞争只比较 Java 侧的分数、就绪时刻与加急信息。打分和规划不直接产生渠道动作。
+每个 Alpha 实例用同一个 MASTER 处理多任务，评分、取证规划和执行共用一个推理槽。一个短时上下文分支只对应一次调用，按当前受众核验共享前缀，各用途追加自己的后缀。调用结束即释放该分支，任务从已提交的动作和检查点恢复。mock/cloud 均使用这一模型身份，按后缀中的 `score_batch`、`execute` 等操作区分用途。沿用主线消息数组：前缀含人格与已提交现场，最后一条消息含 operation、instructions、input。同一冻结现场的前缀一致。score_batch 须一次给每个候选恰好一项有效评分（两轴 0–100 整数、两条有限的每分钟变化率、正整数有效分钟数）；整个批次验证后原子应用。execute 的 input 增加 `evidence` 数组，每项为本轮可用原文的 ref、text 和 source_refs。执行响应沿用 eventId、kind、index、value、checkpoint，在使用证据时另列 source_refs。模型端可从实际请求观察 operation、候选、当前焦点、本会话的已提交动作及检查点。批评分仅含该受众的候选；跨会话竞争只比较 Java 侧的分数、就绪时刻与加急信息。打分和规划不直接产生渠道动作。
 
 普通到达先入池，执行步骤中不撤销草稿，步骤边界再用有效评分比较。沿用 serial 的相对门槛：设当前焦点综合分 F，候选领先必须为正且至少为 `10 × min(1,(100−F)/30)`。同分保留焦点。若跨会话候选均未占焦点而同分，先取首收时间较早者，再按事件 ID 字典序。首次实际抢占无需等待；随后普通抢占按单调时间冷却 30 秒。自然完成和空闲接续不重置冷却。评分返回时必须校验候选集合版本、焦点代数和有效期，旧结果不能改变焦点或动作。进程重启不得因时钟改变而提前解除仍有效的冷却；跨启动时间基准无法连续比较时，保守保留已持久记录的剩余冷却，最多 30 秒。
 
@@ -78,4 +78,4 @@
 
 OneBot 发送群聊/私聊分别走 `send_group_msg` / `send_private_msg`。已成功响应且含 message_id 才确认渠道已受理；可凭该 ID 使用 `get_msg` 核对。响应丢失且没有唯一关联凭据时停在 UNCERTAIN。Memory 写入回执、模型文字或相似历史消息均不能替代渠道回执。
 
-依赖版本与协议可核对 [Memory v2 OpenAPI](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/a32faca8c609264787957513a256115f18a381a1/contracts/v2/openapi.json) 和 [主线串行调度说明](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/435b1667a91b7d20cf33d37ad7cf51cc506ba210/docs/cognitive-forking.md)。
+接口原型可核对[补丁前的 Memory v2 OpenAPI](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/a32faca8c609264787957513a256115f18a381a1/contracts/v2/openapi.json) 和 [单 MASTER 串行调度说明](cognitive-forking.md)。

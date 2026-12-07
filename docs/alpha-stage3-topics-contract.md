@@ -1,6 +1,6 @@
 # 阶段三共享契约 · 已发布专题与已知引用
 
-3A 从这里读取，3B 向这里发布。两边使用相同的清单、正文、引用和可见性判据。Memory v2 仍是出处与引用权的权威。本文中的接口是宿主内的业务边界，不新增面向群聊的文件读写命令。
+3A 从这里读取，3B 向这里发布。两边使用相同的清单、正文、引用和可见性判据。Memory v2 仍是出处与引用权的权威。3A 检索、已知引用回读和 3B 派生写入均使用普通服务凭据及 `context.role=MASTER`，每次调用都绑定目标受众。详见[单 MASTER 与 Memory v2 过渡契约](alpha-master-memory-contract.md)。本文中的接口是宿主内的业务边界，不新增面向群聊的文件读写命令。
 
 ## 1. 受众、代与水位
 
@@ -46,4 +46,4 @@
 
 本地受信适配器的只读 JSONL 请求 `{op:"wiki_status",account_id,chat_type,chat_id}` 返回 `{type:"result",op,state,generation_id,revision,fact_watermark,pending_count,oldest_pending_ms,worker_state}`。state 取 ABSENT、EMPTY、PUBLISHED；首发前代 ID 为 null、版次和水位为 0。无待办时 oldest_pending_ms 为 null。worker_state 取 IDLE、WAITING、BUILDING、VERIFYING 或 BACKOFF。名单外只返回阶段一的 ignored，不泄露其他受众。状态查询不制造事实，也不尝试触发整理。
 
-3A 实现 openPage 和 readCurrent，问答路由接收 current 返回的不可变快照。3B 提供 current、activate 和 wiki_status，持久化清单并按同一套回读判据完成发布。两线可分别以已冻结快照和独立读取消费方核对各自的出入口。集成验收从正式 receive 到实际生成、选页和交付，无须为填充清单或强行激活新增测试开关。[Wiki 参考格式](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/d2798fee2f0266a381afd366e631770ebab6b0cb/lab/memory-wiki/wiki.py) · [Memory v2 契约](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/a32faca8c609264787957513a256115f18a381a1/contracts/v2/openapi.json)
+3A 实现 openPage 和 readCurrent，问答路由接收 current 返回的不可变快照。3B 提供 current、activate 和 wiki_status，持久化清单并按同一套回读判据完成发布。两线可分别以已冻结快照和独立读取消费方核对各自的出入口。集成验收从正式 receive 到实际生成、选页和交付，无须为填充清单或强行激活新增测试开关。[Wiki 参考格式](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/d2798fee2f0266a381afd366e631770ebab6b0cb/lab/memory-wiki/wiki.py) · [补丁前的 Memory v2 OpenAPI](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/a32faca8c609264787957513a256115f18a381a1/contracts/v2/openapi.json)
