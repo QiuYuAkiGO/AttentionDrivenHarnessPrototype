@@ -8,7 +8,7 @@
         "session_id": "c2c:onebot:12345:67890",
         "conversation_id": "c2c:onebot:12345:67890",
         "actor_id": "ORCHESTRATOR",
-        "role": "ORCHESTRATOR",
+        "role": "MASTER",
         "qq": {
           "account_id": "12345",
           "peer_id": "67890"
@@ -41,7 +41,7 @@
         "session_id": "c2c:onebot:12345:67890",
         "conversation_id": "c2c:onebot:12345:67890",
         "actor_id": "ORCHESTRATOR",
-        "role": "ORCHESTRATOR",
+        "role": "MASTER",
         "qq": {
           "account_id": "12345",
           "peer_id": "67890"

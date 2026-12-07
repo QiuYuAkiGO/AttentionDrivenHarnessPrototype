@@ -34,6 +34,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/InvalidRole"
+          },
           "401": {
             "description": "Unauthenticated",
             "content": {
@@ -120,6 +123,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRole"
           },
           "401": {
             "description": "Unauthenticated",
@@ -208,6 +214,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/InvalidRole"
+          },
           "401": {
             "description": "Unauthenticated",
             "content": {
@@ -295,6 +304,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/InvalidRole"
+          },
           "401": {
             "description": "Unauthenticated",
             "content": {
@@ -381,6 +393,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRole"
           },
           "401": {
             "description": "Unauthenticated",
@@ -774,6 +789,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/InvalidRole"
+          },
           "401": {
             "description": "Unauthenticated",
             "content": {
@@ -874,6 +892,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRole"
           },
           "401": {
             "description": "Unauthenticated",
@@ -978,6 +999,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/InvalidRole"
+          },
           "401": {
             "description": "Unauthenticated",
             "content": {
@@ -1065,6 +1089,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/InvalidRole"
+          },
           "401": {
             "description": "Unauthenticated",
             "content": {
@@ -1130,6 +1157,22 @@
     }
   },
   "components": {
+    "responses": {
+      "InvalidRole": {
+        "description": "Invalid or missing context.role. The only accepted role is MASTER.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "INVALID_INPUT",
+              "field": "role"
+            }
+          }
+        }
+      }
+    },
     "securitySchemes": {
       "harnessBearer": {
         "type": "http",
@@ -1170,11 +1213,7 @@
           "role": {
             "type": "string",
             "enum": [
-              "ROUTER",
-              "MASTER",
-              "TASK_WORKER",
-              "CHAT_WORKER",
-              "ORCHESTRATOR"
+              "MASTER"
             ]
           },
           "qq": {
@@ -1416,7 +1455,7 @@
           "content",
           "kind"
         ],
-        "description": "工具尝试、执行结果和送达回执要求 action_id。只有 observation 可带 assertion 或经 ORCHESTRATOR 确认的 identity。",
+        "description": "工具尝试、执行结果和送达回执要求 action_id。只有 observation 可带 assertion 或经过字段校验的 identity。",
         "allOf": [
           {
             "if": {

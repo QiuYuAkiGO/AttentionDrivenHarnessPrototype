@@ -6,7 +6,7 @@
         "session_id": "console:project",
         "conversation_id": "console:project",
         "actor_id": "ROUTER",
-        "role": "ROUTER"
+        "role": "MASTER"
       },
       "source_instance": "neuralcloud-java",
       "event_id": "d0f531c4-1d21-4a35-9bb8-15687e29d954:2",
@@ -28,7 +28,7 @@
         "session_id": "console:project",
         "conversation_id": "console:project",
         "actor_id": "ROUTER",
-        "role": "ROUTER"
+        "role": "MASTER"
       },
       "source_instance": "neuralcloud-java",
       "event_id": "d0f531c4-1d21-4a35-9bb8-15687e29d954:23",

@@ -42,10 +42,10 @@ final class CardCatalog {
         this.reader = reader;
     }
 
-    /** {@code POST /v2/organize} 入口：仅允许 ORCHESTRATOR 显式按页推进目录整理水位。 */
+    /** {@code POST /v2/organize} 入口：核验会话上下文后显式按页推进目录整理水位。 */
     JsonObject organize(JsonObject req) throws SQLException {
         keys(req, "context limit");
-        if (!Access.from(store, req).role().equals("ORCHESTRATOR")) throw denied();
+        Access.from(store, req);
         return advance((int) number(req, "limit", 1, 256));
     }
 

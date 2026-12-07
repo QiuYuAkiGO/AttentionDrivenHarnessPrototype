@@ -74,13 +74,12 @@ final class Visibility {
     /**
      * 执行原作者授予或撤销跨会话权限的数据库写入。
      *
-     * <p>就绪与安全条件：HTTP 入口已核验独立渠道凭据与机器人账号一致；此处再次要求
-     * {@code ORCHESTRATOR} 角色与可信 QQ 私聊身份，并逐项核对原消息的渠道平台、账号、发件人与精确修订号。
+     * <p>就绪与安全条件：HTTP 入口已核验独立渠道凭据与机器人账号一致；此处要求可信 QQ 私聊身份，
+     * 并逐项核对原消息的渠道平台、账号、发件人与精确修订号。
      */
     static Decision decide(Store store, Access ctx, String route, JsonObject cmd)
             throws SQLException {
         ctx.requireQq();
-        if (!ctx.role().equals("ORCHESTRATOR")) throw denied();
         String reason = text(cmd, "reason", 1024);
         String common = "context source_instance event_id reason";
         if (GRANTS.equals(route)) {

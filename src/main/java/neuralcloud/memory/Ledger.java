@@ -53,7 +53,6 @@ final class Ledger {
      */
     JsonObject write(String route, JsonObject cmd) throws SQLException {
         var ctx = Access.from(store, cmd);
-        ctx.write();
         String source = text(cmd, "source_instance", 128), event = text(cmd, "event_id", 256);
         if (!source.equals(store.writer)) throw denied();
         // 幂等对账：解析历史命令 JSON 为树做结构比较（忽略键顺序），路由或载荷不同则拒绝重放。
@@ -64,7 +63,7 @@ final class Ledger {
                         event);
         if (!prev.isEmpty()) {
             var previous = prev.getFirst();
-            if (!route.equals(get(previous, "op")) || !parse(get(previous, "command")).equals(cmd))
+            if (!route.equals(get(previous, "op")) || !persistedCommand(get(previous, "command")).equals(cmd))
                 throw conflict("EVENT_ID_CONTENT_CONFLICT");
             return receipt(source, event);
         }
@@ -115,7 +114,7 @@ final class Ledger {
      *   <li>原始入账支持 observation/self_expression/tool_* /delivery_receipt，仅 self_expression 允许携带已送达的 source_refs。</li>
      *   <li>派生候选支持 summary/impression（impression 仅限 author=MASTER），逐一复核所有 source_refs 在当前受众下处于 ONLINE 且可 CITE。</li>
      *   <li>若任一来源为 sensitive，则派生项继承 sensitive 隐私等级，且禁止在 QQ 私聊受众中创建。</li>
-     *   <li>若携带 {@code replaces_impression}（仅 ORCHESTRATOR），验证新叶子均为当前活跃原始证据后，在同一事务中退役旧印象并失效其下游。</li>
+     *   <li>若携带 {@code replaces_impression}，验证新叶子均为当前活跃原始证据后，在同一事务中退役旧印象并失效其下游。</li>
      * </ul>
      */
     private String insert(Access ctx, JsonObject cmd, boolean candidate) throws SQLException {
@@ -165,8 +164,7 @@ final class Ledger {
             else if (cmd.has("action_id")) throw invalid("action_id");
             if (cmd.has("channel")) channel(ctx, object(cmd, "channel"));
             if (cmd.has("identity")) {
-                if (!ctx.role().equals("ORCHESTRATOR") || !kind.equals("observation"))
-                    throw denied();
+                if (!kind.equals("observation")) throw denied();
                 var identity = object(cmd, "identity");
                 keys(identity, "account_id name");
                 Access.qqId(identity, "account_id");
@@ -225,7 +223,7 @@ final class Ledger {
             }
         }
         if (cmd.has("replaces_impression")) {
-            if (!kind.equals("impression") || !ctx.role().equals("ORCHESTRATOR")) throw denied();
+            if (!kind.equals("impression")) throw denied();
             var old = object(cmd, "replaces_impression");
             keys(old, "record_id revision");
             String oldId = id(old, "record_id");
@@ -321,11 +319,26 @@ final class Ledger {
     }
 
     /**
+     * 构造历史回执的命令比较视图。
+     * @param stored 原回执中持久化的命令 JSON
+     * @return 仅将合法的历史写入角色折算为 MASTER 的请求副本
+     */
+    private static JsonObject persistedCommand(String stored) {
+        var command = parse(stored);
+        var context = command.getAsJsonObject("context");
+        String role = get(context, "role");
+        // 旧角色只参与回执对账，当前请求已在入口按单 MASTER 校验。
+        if (role.equals("ROUTER") || role.equals("ORCHESTRATOR"))
+            context.addProperty("role", "MASTER");
+        return command;
+    }
+
+    /**
      * {@code POST /v2/corrections} 入口：按乐观锁（{@code expected_revision}）执行正文替换（REPLACE）或撤回（RETRACT）。
      *
      * <p>边界与副作用：
      * <ul>
-     *   <li>仅原写入主体或 ORCHESTRATOR 可修订；版本号不匹配返回 {@code REVISION_CONFLICT}，非 ONLINE 返回 {@code SOURCE_CHANGED}。</li>
+     *   <li>仅原会话的原写入主体可修订；版本号不匹配返回 {@code REVISION_CONFLICT}，非 ONLINE 返回 {@code SOURCE_CHANGED}。</li>
      *   <li>无论 REPLACE 还是 RETRACT，均在同一事务内令绑定旧版本的活跃跨会话授权失效（置为 SOURCE_CHANGED），
      *       并级联使所有下游在线派生记录转为 SOURCE_CHANGED。</li>
      *   <li>REPLACE 时 {@code topic}/{@code reply_to} 省略则保留原值、传 null 则清除、传新值则覆盖；
@@ -342,9 +355,7 @@ final class Ledger {
         text(cmd, "reason", 1024);
         long expected = number(cmd, "expected_revision", 1, Long.MAX_VALUE);
         var old = current(ctx.scope(), id);
-        if (old == null
-                || !(get(old, "owner").equals(ctx.actor()) || ctx.role().equals("ORCHESTRATOR")))
-            throw denied();
+        if (old == null || !get(old, "owner").equals(ctx.actor())) throw denied();
         if (num(old, "revision") != expected) throw conflict("REVISION_CONFLICT");
         if (!get(old, "status").equals("ONLINE")) throw conflict("SOURCE_CHANGED");
         var previousBody = parse(get(old, "body"));

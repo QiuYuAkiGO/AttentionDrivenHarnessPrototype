@@ -15,7 +15,7 @@
       "session_id": "console:golden",
       "conversation_id": "console:golden",
       "actor_id": "ROUTER",
-      "role": "ROUTER"
+      "role": "MASTER"
     },
     "source_instance": "neuralcloud-java",
     "event_id": "中文\"🗓 换行\\x",
