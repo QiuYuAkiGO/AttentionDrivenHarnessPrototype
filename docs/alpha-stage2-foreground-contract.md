@@ -15,7 +15,7 @@
 | `revoke` | 私聊信封、`grant_id`、`reason` | 同上，见功能 2。 |
 | `correct` | 来源会话信封、`source_ref`、`operation`、`reason`。REPLACE 须附 `content`，可附 Memory Correction 定义的 `assertion,topic,reply_to`；RETRACT 不接受这些替换字段 | 同上，见功能 3。 |
 | `status` | `event_id` | 阶段一的状态查询也接受下文的 `cmd:` 操作 ID，仍只读。 |
-| `progress` | 已入站的 `msg:` 事件 ID，字段名为 `event_id` | `type=result,op,event_id,state`。未知或不在现行名单内返回 NOT_FOUND。已落账待 Memory 回执返回 WAITING_INGEST；受理失败返回原 REFUSED 或 CONFLICT。取得回执后报告前台状态、`committed_count`、`nudge_count` 和有序 `actions`。每个动作只列 `action_key,kind,index,delivery`，SENT 时附 `message_id`。不返回草稿、私聊正文、检查点原文或其他会话。 |
+| `progress` | 已入站的 `msg:` 事件 ID，字段名为 `event_id` | `type=result,op,event_id,state`。未知或不在现行名单内返回 NOT_FOUND。已落账待 Memory 回执返回 WAITING_INGEST，受理失败返回原 REFUSED 或 CONFLICT。取得回执后报告前台状态、`committed_count`、`nudge_count` 和有序 `actions`。每个动作列 `action_key,kind,index,delivery`，SENT 附 `message_id`，FAILED 附 `channel_code`。不返回草稿、私聊正文、检查点原文或其他会话。 |
 | `next_send`、`send_result` | 模拟渠道拉取一个待发动作、回交其真实处理结果，字段见功能 9 | 普通渠道出口，支持核对最终交付文字、依据和消息 ID。真实 OneBot 用相同发送语义。 |
 
 上述渠道命令来自认证适配器。真机接入时，用户须通过明确的控制输入表达授撤权或更正：单条纯文本以 `/alpha ` 开头，后接一个 JSON 对象，只接受 `op=grant|revoke|correct` 及对应业务字段。next_send、send_result、progress 和 status 仅供本地受信适配器或操作端调用，不能通过 QQ 文本触发。账号、会话、发件人、收发时间和消息 ID 始终取外层 OneBot 事件；文本中提供这些身份字段应拒绝。该命令只进入控制通道，引用、转发、模型输出和已存历史不提升为控制命令。普通正文继续按 receive 处理。stdio 的顶层 grant/revoke/correct 是由本地可信渠道提供上述同一操作的已解码形式。
@@ -32,13 +32,13 @@
 
 沿用原作者的私聊信封和渠道凭据，`POST /v2/visibility-grants/{grant_id}/revoke` 只传 context、source_instance、event_id、reason。核对回执中的 grant_id 与路径一致。其他作者不可撤权；另一个新命令撤销已失效授权保留 `GRANT_INACTIVE`。撤销只作用于这一份授权。随后按目标受众重新向 Memory 查权，其他独立有效授权仍按其范围生效。
 
-在本地持久受理撤权或更正时，把已知相关的待交付项标为须重核，失联或待对账期间不得放行有疑问的旧内容。取得 Memory 回执后按其 seq 通知受影响的会话。对其他进程发出的变更，用 `GET /v2/changes` 按相同 stream_id 和游标追至固定 through；该路由返回变更身份与序号，正文及权限仍从相应受众的读接口取得。迟到的低水位读取不能覆盖之后已经消费的变更。换流沿用阶段一的身份不符处理。
+在本地持久受理撤权或更正时，使受影响的模型现场和待提交草稿失效。结果待对账期间暂停依赖这些证据的新动作提交。取得 Memory 回执后按其 seq 通知受影响的会话。对其他进程发出的变更，用 `GET /v2/changes` 按相同 stream_id 和游标追至固定 through。该路由返回变更身份与序号，正文及权限从相应受众的读接口取得。迟到的低水位读取不能覆盖已消费的变更。换流沿用阶段一的身份不符处理。已经入队的动作按第 8 节交付。
 
 ## 3. 更正与撤回原文
 
 更正来自原消息所在会话的认证事件。使用普通服务凭据和 `context.role=MASTER,actor_id=sender_id`。Memory 核对目标属于原会话且原写入主体与该 actor_id 相同，否则返回 403 FORBIDDEN。向 `POST /v2/corrections` 传 source_ref.record_id、`expected_revision=source_ref.revision`、operation、reason 及其允许的替换字段。权限、状态、当前修订由 Memory 核验。REPLACE 与 RETRACT 成功都沿用来源 record_id，返回其新修订。先前精确修订的跨会话授权不会随原文升级。旧版本的修订冲突保留 `REVISION_CONFLICT`，不得改用当前版本号自动重试。
 
-## 4. 作答证据、共享前缀与最终复核
+## 4. 作答证据、共享前缀与入队资格
 
 普通 receive 可在 `attention.source_refs` 提供至多 128 个不同的精确引用，作为查找线索；缺省为空。连同已解析的同会话回复关系、当前输入及恢复的检查点依赖，组成待核验集合。阶段二用已知引用即可走通前台；之后专题路由给出的引用使用同一准入边界。
 
@@ -46,7 +46,7 @@
 
 回读按已知 ID 去重，每批最多 128 项。登记返回的各个 read_seq 并补查随后的变更；不能用最后一批较新的水位覆盖前面较旧的证据。打分、证据规划（若调用模型）和执行的共享前缀及各后缀都经此过滤。其他会话原话、只有 READ 的正文、引用失效的检查点、派生文字及旧回答均不得进入模型请求。对不可拆分的混合文字舍弃整块并按有效材料重建。送入模型的可引用项须带精确来源；用到外部事实的回复须返回对应 `source_refs`，仅允许取本次合格证据的子集。证据不足时可说明无法确定。记录每个动作全部输入依赖，不能仅核对模型最后列出的引文。
 
-在投递前针对同一受众再核验这些依赖、权限、时效和现行名单。已生效更正、撤权、流异常或不可验证都拦住旧正文。发送前可按最新证据重新形成尚未外发的答复或说明未知。持久记录最后一次通过的 stream_id/read_seq、核验时刻与实际投递结果。最终复核与外部渠道接收之间存在跨进程窗口，已经在途的投递按实际回执记录。
+最后一次证据核验在模型动作提交为 `QUEUED` 前完成。按目标会话核对全部输入依赖、修订、CITE、时效和名单，记录本次提交所依据的 stream_id、read_seq 和核验时刻。核验时已生效的撤权、更正、撤回或不可验证的来源均拦住旧正文。可以用合格依据重新形成答复或说明未知。入队后正文和引用冻结。例如，作者在回复入队后才撤权，该条回复仍交给原适配器，后续新答复使用撤权后的证据。
 
 ## 5. 主模型单槽与普通竞争（K2 / S1 / S5）
 
@@ -104,16 +104,31 @@
 
 最终关联沿用来源事件的稳定键，重复投递或重启不会因焦点变化再催另一个任务。后续验收由目标任务和当前焦点各自的 `progress.nudge_count` 观察归属。
 
-## 8. 发送前的状态与副作用边界
+## 8. 待发队列与十秒回执期限
 
-动作提交后待发状态为 QUEUED。发送器将最终证据复核与本地队列中已受理的撤权/更正按目标会话排序；复核前已失效的动作不交给适配器。尚未发出的逻辑键可登记新一代经复核的正文；旧内容及失效原因留审计，只有当前一代有资格发送。确已无合格答复的项为 WITHHELD。已经交给渠道的逻辑键不得换正文重发。发送前将动作键、目标、本代内容和在途状态 ATTEMPTED 持久化；进程在跨渠道窗口内退出时先按键核对。能从可信渠道唯一核实成功才补记 SENT，否则为 UNCERTAIN。已获明确失败的调用保留 FAILED 和渠道错误码。
+`QUEUED` 保存动作键、目标会话、正文和引用。认证且在名单内的适配器取本会话最早的一项，按原样交付一次。取出时不再请求 Memory、检查待处理的撤权或更正、重判证据或改写正文。排队时间没有占用适配器的回执期限。
+
+首次交给适配器时，持久记录 `ATTEMPTED`、交付时刻和原截止时刻，然后立即送出。模拟渠道的交付点是首次 `next_send` 取到该动作，真机是宿主把同一动作交给发送适配器。自该点起计 **10 秒**。同一进程按单调经过时间判定。以本地受信入口收到该动作完整有效回执的时刻为准，恰好 10 秒仍有效。超过 10 秒才超时。定时处理与回执按这一边界竞争，同一动作只产生一个终态。
+
+超过期限仍无有效结果，自动持久记为 `FAILED`、`channel_code=SEND_TIMEOUT`，即使没有新的请求或进度查询也要结算。一次超时只登记一条以 `action_key` 唯一标识的 ERROR，并在 stderr 输出一条 UTF-8 JSON 诊断，字段为 `level="ERROR"`、`code="SEND_TIMEOUT"`、`action_key`。终态与错误记录一起提交。重复轮询、重复回执和重启均不重复记错。此动作不补发、不回查、不恢复为成功。超时只结束本次发送，其他动作继续。
+
+重启后，可投递从未交出的 `QUEUED` 项。已经交出的项沿用原截止时刻，停机时间计入这 10 秒。若已过期，启动时结算一次。若尚在原期限内，只接收适配器自然返回的凭据。旧工作目录中 `ATTEMPTED` 和 `UNCERTAIN` 使用原交付时保存的 `reviewed_at` 计算截止时刻。历史 `SENT`、`FAILED` 和 `WITHHELD` 保留原终态。
 
 ## 9. SessionAdapter 出站与回执（S4）
 
-模拟渠道在 stdin 发 `{op:"next_send",account_id,chat_type,chat_id}`，字段同阶段一。白名单外丢弃；名单内选本会话最早可发的一项。通过最终复核并落账 ATTEMPTED 后返回 `{type:"send",action_key,conversation_id,content,source_refs}`，无可发项返回 `{type:"empty"}`。首次拉取就是向模拟渠道交付，在途或已完成项不能由下一次拉取再次取得。此出口使模拟与真机发送走相同的业务处理，并保留阶段一 stdout 一请求一响应的约定。
+模拟渠道在 stdin 发 `{op:"next_send",account_id,chat_type,chat_id}`，地址字段同阶段一。名单外丢弃。首次取到动作返回 `{type:"send",action_key,conversation_id,content,source_refs}`，无待发项返回 `{type:"empty"}`。并发拉取、重投或重启都只交出同一动作一次。stdout 沿用一请求一响应。
 
-渠道返回 `{op:"send_result",account_id,chat_type,chat_id,action_key,outcome,…}`。SUCCESS 必须带非空白渠道 `message_id`（最多 128 码点）；UNKNOWN 表示无法确认且不带 ID；REJECTED 表示渠道明确拒绝且带非空白字符串 `channel_code`。仅为本受众确曾交付的动作接受结果。返回 `{type:"result",op,action_key,delivery}`，SENT 附 message_id，FAILED 附 channel_code。相同结果重投幂等，互相矛盾的已确认结果报 `DELIVERY_CONFLICT` 并保留原记录。UNCERTAIN 收到可唯一关联该动作的可信成功回执后可变为 SENT。名单外回执直接 ignored；名单内查不到该受众的已发动作时返回 NOT_FOUND。两者均不修改账本或披露其他受众的动作内容。UNCERTAIN 或 ATTEMPTED 之后收到可信拒绝，可记 FAILED；已确认 SENT 或 FAILED 后不由 UNKNOWN 回退。
+仅接收认证适配器对本受众已交出动作的 `{op:"send_result",account_id,chat_type,chat_id,action_key,outcome,…}`。响应为 `{type:"result",op,action_key,delivery}`。
 
-OneBot 发送群聊/私聊分别走 `send_group_msg` / `send_private_msg`。已成功响应且含 message_id 才确认渠道已受理；可凭该 ID 使用 `get_msg` 核对。响应丢失且没有唯一关联凭据时停在 UNCERTAIN。Memory 写入回执、模型文字或相似历史消息均不能替代渠道回执。
+| 适配器返回 | 账本与响应 |
+| --- | --- |
+| 期限内 `SUCCESS`，带非空白 `message_id`（最多 128 个 Unicode 码点） | 立即记 `SENT`，附原 `message_id`。 |
+| 期限内 `REJECTED`，带非空白字符串 `channel_code` | 立即记 `FAILED`，附适配器原错误码。 |
+| 期限内 `UNKNOWN`，无 `message_id` 或 `channel_code` | 此回报没有成败凭据。沿用 `ATTEMPTED` 和原截止时刻，不重新计时。 |
+| 已超时后收到该动作的有效回执 | 返回已有 `FAILED` 和 `SEND_TIMEOUT`，不改账、不重发、不追加 ERROR。 |
+
+无效帧报 `INVALID_INPUT`，不能中止或延长计时。名单外沿用 `ignored`，名单内查不到该受众的已交付动作返回 `NOT_FOUND`。已按适配器凭据结算的动作，相同回执重投幂等，矛盾的成败凭据报 `DELIVERY_CONFLICT`，`UNKNOWN` 返回已保存的终态。各会话只可见自己的结果。
+
+OneBot 群聊、私聊分别调用一次 `send_group_msg` 或 `send_private_msg`。本次成功响应中的 `message_id` 即发送凭据，记录后结束。发送后不调用消息查询，也不根据聊天历史或 Memory 入账回执推定送达。
 
 接口原型可核对[补丁前的 Memory v2 OpenAPI](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/a32faca8c609264787957513a256115f18a381a1/contracts/v2/openapi.json) 和 [单 MASTER 串行调度说明](cognitive-forking.md)。

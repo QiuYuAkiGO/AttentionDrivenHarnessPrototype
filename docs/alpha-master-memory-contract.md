@@ -21,7 +21,7 @@ Harness 根据认证渠道、绑定的角色主体和目标会话构造 context�
 | `/v2/ingest` | 使用普通服务凭据。Alpha 原文的 `actor_id` 取可信信封的发言者。Memory 仍校验来源渠道与会话的一致性，带 `identity` 的记录限于 `kind=observation` 且须校验身份字段。合法写入取得原格式的 DURABLE 回执。 |
 | `/v2/corrections` | 使用普通服务凭据。新更正或撤回须在原会话内，由匹配原记录写入主体的 `actor_id` 提交。跨会话或其他主体返回 403 `FORBIDDEN`。旧编排器的跨主体更正例外退役。仍须命中 `expected_revision` 和在线状态，修订冲突保留 409 `REVISION_CONFLICT`。 |
 | `/v2/visibility-grants`、`/v2/visibility-grants/{grant_id}/revoke` | 使用独立渠道凭据。Memory 将配置的机器人账号、可信私聊的 QQ 账号与对端、规范私聊会话逐项核对。授予还须匹配来源 QQ observation 的账号、原发件人和当前在线的精确修订，绑定不同于来源的目标受众及 READ 或 CITE。撤销按路径中的授权 ID 核对原授权的账号、作者与活动状态，从原授权取得目标和修订。原作者不符时返回 403 `FORBIDDEN`。成功回执保留 `grant_id`。 |
-| `/v2/read`、`/v2/recall`、`/v2/cards` | 使用普通服务凭据，按目标会话、授权用途和全部来源依赖过滤结果。授予 READ 可读取。将证据用于目标受众的模型请求或渠道交付还须具备 CITE。发前仍须核对证据的当前修订与引用权。 |
+| `/v2/read`、`/v2/recall`、`/v2/cards` | 使用普通服务凭据，按目标会话、授权用途和全部来源依赖过滤结果。授予 READ 可读取。把证据提供给模型、将答复提交为 QUEUED 时，按目标受众核验当前修订和 CITE。发送器直接交付已入队的正文。 |
 | `/v2/candidates`、`/v2/organize` | 使用普通服务凭据。Dreaming 按当前受众提交 `kind=summary,author=MASTER` 的候选并回读。派生候选仍须有 1–128 个精确、在线且可 CITE 的直接来源。替换印象须为 `kind=impression,author=MASTER`，核对同受众旧印象、预期修订、有效的一手叶子及依赖，保留敏感来源限制。目录整理沿用分页与水位。 |
 
 Alpha 的白名单与真实原作者身份在渠道入口确定。模型输出、引用和消息正文不参与凭据选择，也不能提供或覆盖 context。取得写回执、取得引用权和渠道确认送达仍是独立结果。
