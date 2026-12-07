@@ -1,0 +1,81 @@
+# Alpha 阶段二 · 原作者权限、前台调度与渠道交付契约
+
+本契约接续阶段一的 UTF-8 JSONL 适配器、白名单和持久回执。阶段一的 `receive` 和 `status` 保持原来的响应。Memory 的 DURABLE 表示入账成功；对用户说“已发送”还需要对应渠道的成功回执。[阶段一契约](alpha-stage1-session-contract.md)
+
+## 入口与观察出口
+
+阶段二沿用 `alpha --config <文件>`。新增可选配置 `grantAccessTokenEnv`、`provider`、`modelConfig`。第一项指向与普通 Memory 凭据不同的渠道凭据；未配置时普通入账照常，授撤权命令报 `AUTHOR_CHANNEL_NOT_CONFIGURED`。已配置但变量为空或与普通凭据相同，启动报 `INVALID_CONFIG`。`provider` 为 `mock`（默认）或 `cloud`。`modelConfig` 为已有模型配置文件路径，相对路径以 Alpha 配置所在目录解析。cloud 沿用现有 EXEC 端点、模型和凭据设置。两个驱动都走同一套权限、串行调度和提交路径。
+
+以下入口使用阶段一 JSONL 的一问一答格式。未知 op 报 INVALID_INPUT，field 为 op。字段表中的“信封”均指 `account_id,chat_type,chat_id,sender_id,message_id,occurred_at,received_at`，类型、会话标识、白名单规则同阶段一。控制命令的 message_id 来自**发起该操作**的渠道消息或唯一通知 ID。它与被操作的来源 ID 可以不同。受众字段只接受绑定账号下白名单内的规范会话 ID。
+
+| op | 输入 | 可观察出口 |
+| --- | --- | --- |
+| `receive` | 原信封与正文，可附下文的 `attention` 对象 | 原入账结果。后续推理异步进行；应用仍能接收撤权、加急输入和渠道回执。 |
+| `grant` | 私聊信封、`source_ref`、`target_conversation_id`、`use`、`reason` | 本地命令状态及 Memory 回执，见功能 1。 |
+| `revoke` | 私聊信封、`grant_id`、`reason` | 同上，见功能 2。 |
+| `correct` | 来源会话信封、`source_ref`、`operation`、`reason`。REPLACE 须附 `content`，可附 Memory Correction 定义的 `assertion,topic,reply_to`；RETRACT 不接受这些替换字段 | 同上，见功能 3。 |
+| `status` | `event_id` | 阶段一的状态查询也接受下文的 `cmd:` 操作 ID，仍只读。 |
+| `progress` | 已入站的 `msg:` 事件 ID，字段名为 `event_id` | `type=result,op,event_id,state`。未知或不在现行名单内返回 NOT_FOUND。已落账待 Memory 回执返回 WAITING_INGEST；受理失败返回原 REFUSED 或 CONFLICT。取得回执后报告前台状态、`committed_count`、`nudge_count` 和有序 `actions`。每个动作只列 `action_key,kind,index,delivery`，SENT 时附 `message_id`。不返回草稿、私聊正文、检查点原文或其他会话。 |
+| `next_send`、`send_result` | 模拟渠道拉取一个待发动作、回交其真实处理结果，字段见功能 9 | 普通渠道出口，支持核对最终交付文字、依据和消息 ID。真实 OneBot 用相同发送语义。 |
+
+上述渠道命令来自认证适配器。真机接入时，用户须通过明确的控制输入表达授撤权或更正：单条纯文本以 `/alpha ` 开头，后接一个 JSON 对象，只接受 `op=grant|revoke|correct` 及对应业务字段。next_send、send_result、progress 和 status 仅供本地受信适配器或操作端调用，不能通过 QQ 文本触发。账号、会话、发件人、收发时间和消息 ID 始终取外层 OneBot 事件；文本中提供这些身份字段应拒绝。该命令只进入控制通道，引用、转发、模型输出和已存历史不提升为控制命令。普通正文继续按 receive 处理。stdio 的顶层 grant/revoke/correct 是由本地可信渠道提供上述同一操作的已解码形式。
+
+**命令幂等。** 控制命令的 `event_id` 为 `cmd:` 加阶段一算法的摘要（会话标识、LF 字节、操作的 message_id）。本地冻结 op、身份、语义字段、HTTP 路径和请求；重投接收时刻不参与比较。同一渠道操作不允许换载荷或换 op。通过本地事务、再发 HTTP、不确定时先查回执、原工作目录恢复等沿用阶段一。普通凭据查 `GET /v2/receipts`。结果统一为 `type=result,op,event_id,state`，DURABLE 附 `record_id,revision,seq`，授撤权另附 `grant_id`。表单错误为 INVALID_INPUT；未在名单内直接 ignored；本地权限拒绝为 REFUSED 并附 `code=FORBIDDEN`，已调用 Memory 的拒绝另附原 `http_status,code,field`（有 field 时）。同键异内容为 CONFLICT，其余明确的版本或授权冲突保留远端业务码并停在 REFUSED。任一拒绝均不产生成功回执或用户发送。
+
+## 1. 原作者按修订授权
+
+`source_ref` 为 `{record_id,revision}`，ID 为 64 位小写十六进制串，revision 是正整数；`use` 只取 READ 或 CITE；`reason` 为 1–1024 码点的非空白字符串。仅真实原作者的白名单私聊可操作。Harness 用独立渠道凭据、可信私聊的 `qq={account_id,peer_id}`、`role=ORCHESTRATOR` 向 `POST /v2/visibility-grants` 发送请求。context 的角色主体、会话、发件人取本地绑定和信封。Memory 核对来源是同账号下由该私聊对端发出的 QQ observation、当前修订在线、目标有别于原会话。显示名和模型文字均不能证明作者身份。
+
+成功回执的 record_id/revision 指向**被授权的原文**，grant_id 指向授权本身。READ 可让目标受众通过普通 Memory `POST /v2/read` 使用 `kind=HISTORY,use=READ` 查看到正文；该结果标记 `use=READ`。CITE 才允许原文进入目标受众的作答链路，且包含读取能力。所有权限绑定到该条原文、该精确修订、该目标会话。重复同一命令沿用原回执；另一个操作重复授予活跃的相同权利，保留 `GRANT_EXISTS`。
+
+## 2. 撤权与失效传播
+
+沿用原作者的私聊信封和渠道凭据，`POST /v2/visibility-grants/{grant_id}/revoke` 只传 context、source_instance、event_id、reason。核对回执中的 grant_id 与路径一致。其他作者不可撤权；另一个新命令撤销已失效授权保留 `GRANT_INACTIVE`。撤销只作用于这一份授权。随后按目标受众重新向 Memory 查权，其他独立有效授权仍按其范围生效。
+
+在本地持久受理撤权或更正时，把已知相关的待交付项标为须重核，失联或待对账期间不得放行有疑问的旧内容。取得 Memory 回执后按其 seq 通知受影响的会话。对其他进程发出的变更，用 `GET /v2/changes` 按相同 stream_id 和游标追至固定 through；该路由返回变更身份与序号，正文及权限仍从相应受众的读接口取得。迟到的低水位读取不能覆盖之后已经消费的变更。换流沿用阶段一的身份不符处理。
+
+## 3. 更正与撤回原文
+
+更正来自原消息所在会话的认证事件。使用普通服务凭据和 `role=ROUTER,actor_id=sender_id`，目标须属于当前会话及发起人。向 `POST /v2/corrections` 传 source_ref.record_id、`expected_revision=source_ref.revision`、operation、reason 及其允许的替换字段。权限、状态、当前修订由 Memory 核验。REPLACE 与 RETRACT 成功都沿用来源 record_id，返回其新修订。先前精确修订的跨会话授权不会随原文升级。旧版本的修订冲突保留 `REVISION_CONFLICT`，不得改用当前版本号自动重试。
+
+## 4. 作答证据、共享前缀与最终复核
+
+普通 receive 可在 `attention.source_refs` 提供至多 128 个不同的精确引用，作为查找线索；缺省为空。连同已解析的同会话回复关系、当前输入及恢复的检查点依赖，组成待核验集合。阶段二用已知引用即可走通前台；之后专题路由给出的引用使用同一准入边界。
+
+按**将接收答案的会话**向 `POST /v2/read` 请求 `kind=HISTORY,use=CITE`。以当前业务时刻、按已知 ID 省略版本读取，要求流一致、当前修订等于所依赖修订、状态 ONLINE 且 `citation_scope` 精确等于该会话。判断当前事实时，若有 `assertion_active` 或 `evidence_active` 必须为 true；派生项还须核验它依赖的所有原始引用及有效期。只按旧版本读到 ONLINE 不能证明它仍是当前事实。登记受众、stream_id、read_seq、引用及其依赖。
+
+回读按已知 ID 去重，每批最多 128 项。登记返回的各个 read_seq 并补查随后的变更；不能用最后一批较新的水位覆盖前面较旧的证据。打分、证据规划（若调用模型）和执行的共享前缀及各后缀都经此过滤。其他会话原话、只有 READ 的正文、引用失效的检查点、派生文字及旧回答均不得进入模型请求。对不可拆分的混合文字舍弃整块并按有效材料重建。送入模型的可引用项须带精确来源；用到外部事实的回复须返回对应 `source_refs`，仅允许取本次合格证据的子集。证据不足时可说明无法确定。记录每个动作全部输入依赖，不能仅核对模型最后列出的引文。
+
+在投递前针对同一受众再核验这些依赖、权限、时效和现行名单。已生效更正、撤权、流异常或不可验证都拦住旧正文。发送前可按最新证据重新形成尚未外发的答复或说明未知。持久记录最后一次通过的 stream_id/read_seq、核验时刻与实际投递结果。最终复核与外部渠道接收之间存在跨进程窗口，已经在途的投递按实际回执记录。
+
+## 5. 主模型单槽与普通竞争（K2 / S1 / S5）
+
+每个 Alpha 实例全局最多一个有效的客户端模型调用，包括评分、执行和需要推理的取证规划。mock/cloud 以同一模型身份和会话快照组装共享前缀，只在后缀区分 `score_batch` 与 `execute` 等用途。沿用主线消息数组：前缀含人格与已提交现场，最后一条消息含 operation、instructions、input。同一冻结现场的前缀一致。score_batch 须一次给每个候选恰好一项有效评分（两轴 0–100 整数、两条有限的每分钟变化率、正整数有效分钟数）；整个批次验证后原子应用。execute 的 input 增加 `evidence` 数组，每项为本轮可用原文的 ref、text 和 source_refs。执行响应沿用 eventId、kind、index、value、checkpoint，在使用证据时另列 source_refs。模型端可从实际请求观察 operation、候选、当前焦点、本会话的已提交动作及检查点。批评分仅含该受众的候选；跨会话竞争只比较 Java 侧的分数、就绪时刻与加急信息。打分和规划不直接产生渠道动作。
+
+普通到达先入池，执行步骤中不撤销草稿，步骤边界再用有效评分比较。沿用 serial 的相对门槛：设当前焦点综合分 F，候选领先必须为正且至少为 `10 × min(1,(100−F)/30)`。同分保留焦点。若跨会话候选均未占焦点而同分，先取首收时间较早者，再按事件 ID 字典序。首次实际抢占无需等待；随后普通抢占按单调时间冷却 30 秒。自然完成和空闲接续不重置冷却。评分返回时必须校验候选集合版本、焦点代数和有效期，旧结果不能改变焦点或动作。进程重启不得因时钟改变而提前解除仍有效的冷却；跨启动时间基准无法连续比较时，保守保留已持久记录的剩余冷却，最多 30 秒。
+
+## 6. 已到点加急与时间边界（S2）
+
+可选 `attention` 中的 `type` 取 message（默认）、task、background、reminder、checklist 或 nudge。`isCritical` 是可信适配器提供的布尔值，缺省 false；仅输入里出现“紧急”字样或模型的评分不能设置该位。`times` 可含带时区的 `notBefore,deadline,expires,blocksAt`，未设置的时刻为空。显式时刻优先；主线对自然语言的相对时间以原始 received_at 为基准。协议字段在首次入账时一并冻结；旧事件等价于 attention 缺省。新信封只接受本节和功能 4、7 中列明的 attention 字段。
+
+资格区间是 `now >= notBefore` 且 `now < expires`，只对存在的端点检查。deadline 或 blocksAt 不等于 expires。合资格的显式加急在本地落账后即可撤销当前客户端调用，旧结果因焦点代数失效而无法提交；新任务的执行和外部动作仍须等待自己的 Memory DURABLE。预约到点即唤醒，即使没有新输入。尚未到点的加急不抢占；到期的任务进入 EXPIRED 并停止派发。同一加急事件只消耗一次；加急 nudge 指向它明确关联且仍可执行的原任务。加急发生实际抢占时越过普通冷却并重新计时。判断单槽只统计客户端仍有提交资格的调用；已取消远端请求的迟到片段不产生动作。
+
+## 7. 关联、催办和恢复（S3 / S4）
+
+`attention.relatedIds` 是同一会话内最多 128 个不同的已知 `msg:` 事件 ID，配合 `reply_to_message_id` 表示关联。显式跨会话或不存在的 relatedIds 拒绝并报 INVALID_INPUT；普通消息的未知渠道引用沿用阶段一的本地保留规则。纯 nudge 须指向本会话原任务；只附着在目标上。普通消息须经评分确认确为催促且已显式关联目标，才登记催办。已结束目标、催办自身和自引用不增加计数。用目标和来源事件的稳定键去重；统计原始首收时刻落在 `(now−30 分钟, now]` 的独立催办。已挂起任务恢复时加入新到达且可见的关联事实。
+
+`attention.items` 只用于 checklist，须为有序非空数组，每项为非空白原文字串。执行只可提出当前事件的下一步：清单用 `append`、从 0 起的连续 index 和与该项相同的 value，普通通知用 `notify,index=0`。前台状态取 PENDING、READY、RUNNING、PAUSED、DONE、ATTACHED、EXPIRED、FAILED；DONE 表示逻辑步骤齐全。每次提交在同一本地事务里检查事件、焦点代数和步骤键，保存动作、检查点、事件状态和待发项。清单逻辑键为 `<event_id>/item:<index>`，普通通知为 `<event_id>/message`。抢占、重启和重复模型回调均不能再次执行已提交步骤。恢复从最后提交的 index 和检查点继续，草稿重新调度，阶段一留下的可执行事件最多接续一次。
+
+## 8. 发送前的状态与副作用边界
+
+动作提交后待发状态为 QUEUED。发送器将最终证据复核与本地队列中已受理的撤权/更正按目标会话排序；复核前已失效的动作不交给适配器。尚未发出的逻辑键可登记新一代经复核的正文；旧内容及失效原因留审计，只有当前一代有资格发送。确已无合格答复的项为 WITHHELD。已经交给渠道的逻辑键不得换正文重发。发送前将动作键、目标、本代内容和在途状态 ATTEMPTED 持久化；进程在跨渠道窗口内退出时先按键核对。能从可信渠道唯一核实成功才补记 SENT，否则为 UNCERTAIN。已获明确失败的调用保留 FAILED 和渠道错误码。
+
+## 9. SessionAdapter 出站与回执（S4）
+
+模拟渠道在 stdin 发 `{op:"next_send",account_id,chat_type,chat_id}`，字段同阶段一。白名单外丢弃；名单内选本会话最早可发的一项。通过最终复核并落账 ATTEMPTED 后返回 `{type:"send",action_key,conversation_id,content,source_refs}`，无可发项返回 `{type:"empty"}`。首次拉取就是向模拟渠道交付，在途或已完成项不能由下一次拉取再次取得。此出口使模拟与真机发送走相同的业务处理，并保留阶段一 stdout 一请求一响应的约定。
+
+渠道返回 `{op:"send_result",account_id,chat_type,chat_id,action_key,outcome,…}`。SUCCESS 必须带非空白渠道 `message_id`（最多 128 码点）；UNKNOWN 表示无法确认且不带 ID；REJECTED 表示渠道明确拒绝且带非空白字符串 `channel_code`。仅为本受众确曾交付的动作接受结果。返回 `{type:"result",op,action_key,delivery}`，SENT 附 message_id，FAILED 附 channel_code。相同结果重投幂等，互相矛盾的已确认结果报 `DELIVERY_CONFLICT` 并保留原记录。UNCERTAIN 收到可唯一关联该动作的可信成功回执后可变为 SENT。名单外回执直接 ignored；名单内查不到该受众的已发动作时返回 NOT_FOUND。两者均不修改账本或披露其他受众的动作内容。UNCERTAIN 或 ATTEMPTED 之后收到可信拒绝，可记 FAILED；已确认 SENT 或 FAILED 后不由 UNKNOWN 回退。
+
+OneBot 发送群聊/私聊分别走 `send_group_msg` / `send_private_msg`。已成功响应且含 message_id 才确认渠道已受理；可凭该 ID 使用 `get_msg` 核对。响应丢失且没有唯一关联凭据时停在 UNCERTAIN。Memory 写入回执、模型文字或相似历史消息均不能替代渠道回执。
+
+依赖版本与协议可核对 [Memory v2 OpenAPI](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/a32faca8c609264787957513a256115f18a381a1/contracts/v2/openapi.json) 和 [主线串行调度说明](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/435b1667a91b7d20cf33d37ad7cf51cc506ba210/docs/cognitive-forking.md)。
