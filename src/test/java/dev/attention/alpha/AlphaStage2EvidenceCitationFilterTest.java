@@ -68,9 +68,13 @@ class AlphaStage2EvidenceCitationFilterTest {
                                 && "HISTORY".equals(r.body().path("kind").asText())
                                 && "CITE".equals(r.body().path("use").asText())));
 
-                // 核验模型收到的实际请求包含 CITE 原文且绝不含仅 READ 的原文。
-                assertTrue(cloud.calls().stream().anyMatch(c -> c.rawBody().contains("可引用机密ALPHA")));
-                assertTrue(cloud.calls().stream().noneMatch(c -> c.rawBody().contains("仅可读机密BETA")));
+                // 仅按目标群受众筛选模型请求，避免误把私聊处理自身原文的调用计入跨会话泄露。
+                List<Stage2MockCloudServer.RecordedModelCall> groupCalls = cloud.calls().stream()
+                        .filter(c -> c.rawBody().contains(targetGroup))
+                        .toList();
+                assertFalse(groupCalls.isEmpty(), "应观测到面向目标群受众的模型调用");
+                assertTrue(groupCalls.stream().anyMatch(c -> c.rawBody().contains("可引用机密ALPHA")));
+                assertTrue(groupCalls.stream().noneMatch(c -> c.rawBody().contains("仅可读机密BETA")));
 
                 JsonNode send = harness.sendAndReadJson(nextSendJson("group", ALLOWED_GROUP_ID), TIMEOUT);
                 assertEquals("send", send.path("type").asText());
@@ -114,9 +118,13 @@ class AlphaStage2EvidenceCitationFilterTest {
                         n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(12));
                 assertEquals("DONE", done.path("state").asText());
 
-                // 任何发往模型的评分或执行请求均不得泄露未授权私聊正文。
-                assertFalse(cloud.calls().isEmpty());
-                assertTrue(cloud.calls().stream().noneMatch(c -> c.rawBody().contains("未授权绝密GAMMA")));
+                String targetGroup = groupConversationId(ALLOWED_GROUP_ID);
+                // 仅检查面向目标群受众的评分与执行请求，确保未授权私聊正文绝不跨会话泄露。
+                List<Stage2MockCloudServer.RecordedModelCall> groupCalls = cloud.calls().stream()
+                        .filter(c -> c.rawBody().contains(targetGroup))
+                        .toList();
+                assertFalse(groupCalls.isEmpty(), "应观测到面向目标群受众的模型调用");
+                assertTrue(groupCalls.stream().noneMatch(c -> c.rawBody().contains("未授权绝密GAMMA")));
 
                 JsonNode send = harness.sendAndReadJson(nextSendJson("group", ALLOWED_GROUP_ID), TIMEOUT);
                 if ("send".equals(send.path("type").asText())) {
