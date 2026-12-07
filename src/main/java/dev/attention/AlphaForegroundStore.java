@@ -3,9 +3,12 @@ package dev.attention;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** 持久保存前台进度、动作、催办和渠道回执，与入账共用 SQLite 连接。 */
 final class AlphaForegroundStore {
@@ -97,7 +100,7 @@ final class AlphaForegroundStore {
   Action attempted(String type, String id, String key) throws SQLException {
     var rows = actions(ACTIONS + """
          WHERE e.chat_type=? AND e.chat_id=? AND a.action_key=?
-           AND a.delivery IN ('ATTEMPTED','UNCERTAIN','SENT','FAILED')
+           AND a.delivery IN ('ATTEMPTED','SENT','FAILED')
         """, type, id, key);
     return rows.isEmpty() ? null : rows.getFirst();
   }
@@ -220,15 +223,17 @@ final class AlphaForegroundStore {
   }
 
   /** 在一个事务内保存动作、检查点及其下一步资格。 */
-  void commit(Task task, Action action, JsonNode checkpoint, boolean done) throws SQLException {
+  void commit(Task task, Action action, JsonNode checkpoint, boolean done,
+      String stream, long seq, Instant reviewed) throws SQLException {
     ledger.transaction(() -> {
       Task current = task(task.id());
       if (current.count() != task.count() || !current.state().equals("RUNNING")) return;
       ledger.update("""
-          INSERT INTO foreground_actions(action_key,event_id,kind,step,content,citations,dependencies)
-          VALUES (?,?,?,?,?,?,?)
+          INSERT INTO foreground_actions(action_key,event_id,kind,step,content,citations,dependencies,
+              review_stream,review_seq,reviewed_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?)
           """, action.key(), task.id(), action.kind(), action.index(), action.content(),
-          Json.str(action.citations()), Json.str(action.dependencies()));
+          Json.str(action.citations()), Json.str(action.dependencies()), stream, seq, reviewed.toString());
       ledger.update("""
           UPDATE foreground SET committed_count=?, checkpoint=?, state=? WHERE event_id=?
           """, task.count() + 1, Json.str(checkpoint), done ? "DONE" : "READY", task.id());
@@ -251,15 +256,52 @@ final class AlphaForegroundStore {
     });
   }
 
-  /** 将发前复核和交付尝试记入同一更新，先持久化后向适配器返回。 */
-  void attempt(Action action, String stream, long seq, Instant now) throws SQLException {
-    ledger.update("""
-        UPDATE foreground_actions SET delivery='ATTEMPTED',review_stream=?,review_seq=?,reviewed_at=?
-        WHERE action_key=? AND delivery='QUEUED'
-        """, stream, seq, now.toString(), action.key());
+  /** 在同一事务内标记首次交付和原截止时刻。 */
+  void attempt(Action action, Instant handed, Instant deadline) throws SQLException {
+    ledger.transaction(() -> {
+      ledger.update("""
+          UPDATE foreground_actions SET delivery='ATTEMPTED' WHERE action_key=? AND delivery='QUEUED'
+          """, action.key());
+      ledger.update("INSERT INTO foreground_handoffs VALUES (?,?,?)",
+          action.key(), handed.toString(), deadline.toString());
+    });
   }
 
-  /** 保存发送失败、未确认或已送达的结果。 */
+  /** 恢复在途期限，旧版在途动作以原 reviewed_at 作为交付时刻。 */
+  Map<String, Instant> pendingSendDeadlines(Duration timeout) throws SQLException {
+    var deadlines = new LinkedHashMap<String, Instant>();
+    try (var query = ledger.connection().createStatement();
+         var rows = query.executeQuery("""
+             SELECT a.action_key, a.reviewed_at, h.deadline_at FROM foreground_actions a
+             LEFT JOIN foreground_handoffs h USING(action_key) WHERE a.delivery='ATTEMPTED'
+             """)) {
+      while (rows.next()) {
+        String deadline = rows.getString(3);
+        deadlines.put(rows.getString(1), deadline == null
+            ? Instant.parse(rows.getString(2)).plus(timeout) : Instant.parse(deadline));
+      }
+    }
+    return deadlines;
+  }
+
+  /** 在一个事务内写入超时终态及唯一错误记录。 */
+  void timeout(String key) throws SQLException {
+    ledger.transaction(() -> {
+      ledger.update("UPDATE foreground_actions SET delivery='FAILED',receipt='SEND_TIMEOUT' WHERE action_key=?", key);
+      ledger.update("INSERT INTO foreground_send_errors VALUES (?,'SEND_TIMEOUT')", key);
+    });
+  }
+
+  /** 区分本地超时与适配器碰巧返回同名错误码的终态。 */
+  boolean timedOut(String key) throws SQLException {
+    try (var query = ledger.connection().prepareStatement(
+        "SELECT 1 FROM foreground_send_errors WHERE action_key=?")) {
+      query.setString(1, key);
+      try (var rows = query.executeQuery()) { return rows.next(); }
+    }
+  }
+
+  /** 保存适配器明确的发送失败或成功凭据。 */
   void delivery(Action action, String state, String receipt) throws SQLException {
     ledger.update("UPDATE foreground_actions SET delivery=?,receipt=? WHERE action_key=?",
         state, receipt, action.key());

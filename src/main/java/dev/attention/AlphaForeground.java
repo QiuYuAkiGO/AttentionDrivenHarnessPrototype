@@ -23,6 +23,7 @@ import java.util.concurrent.Future;
 
 /** 会话线程上的全局单槽调度器，持久提交步骤并驱动受众绑定的渠道交付。 */
 final class AlphaForeground implements AutoCloseable {
+  private static final Duration SEND_TIMEOUT = Duration.ofSeconds(10);
   private static final long COOLDOWN = Duration.ofSeconds(30).toNanos();
   private static final Comparator<Task> ARRIVAL = Comparator.comparing(Task::received).thenComparing(Task::id);
   private static final Set<String> SEND_ADDRESS = Set.of("op", "account_id", "chat_type", "chat_id");
@@ -68,6 +69,7 @@ final class AlphaForeground implements AutoCloseable {
   private final AlphaEvidence evidence;
   private final AlphaModel model;
   private final String stream;
+  private final Map<String, Long> sendDeadlines = new LinkedHashMap<>();
   private final Map<String, Score> scores = new HashMap<>();
   private final Map<String, ObjectNode> prefixes = new HashMap<>();
   private final Set<String> forced = new LinkedHashSet<>();
@@ -93,6 +95,15 @@ final class AlphaForeground implements AutoCloseable {
     this.forced.addAll(store.urgent());
     long remaining = store.cooldown();
     if (remaining > 0) cooldownUntil = System.nanoTime() + Math.min(remaining, COOLDOWN);
+    var now = Instant.now();
+    long monotonic = System.nanoTime();
+    for (var deadline : store.pendingSendDeadlines(SEND_TIMEOUT).entrySet()) {
+      var left = Duration.between(now, deadline.getValue());
+      long offset = left.isNegative() ? -1 : left.compareTo(SEND_TIMEOUT) > 0
+          ? SEND_TIMEOUT.toNanos() : left.toNanos();
+      sendDeadlines.put(deadline.getKey(), monotonic + offset);
+    }
+    expireSends(monotonic);
   }
 
   /** 本地落账后即检查可信的加急指令，无需等待其 Memory 回执。 */
@@ -313,7 +324,7 @@ final class AlphaForeground implements AutoCloseable {
         if (value == null || !value.isObject()) throw new IllegalArgumentException("model result");
         var verified = read(context(call.execution()), call.dependencies(), now);
         if (verified != null && verified.items().keySet().containsAll(call.dependencies())) {
-          commit(call, value);
+          commit(call, value, verified, now);
         } else {
           store.state(call.execution().id(), "PAUSED");
           delay();
@@ -446,7 +457,8 @@ final class AlphaForeground implements AutoCloseable {
   }
 
   /** 检查模型只提交当前合法步骤且引文属于本轮合格证据。 */
-  private void commit(Run call, JsonNode value) throws SQLException {
+  private void commit(Run call, JsonNode value, AlphaEvidence.Snapshot verified, Instant now)
+      throws SQLException {
     Task task = call.execution();
     boolean list = task.type().equals("checklist");
     String kind = list ? "append" : "notify";
@@ -468,7 +480,8 @@ final class AlphaForeground implements AutoCloseable {
     boolean done = !list || index + 1 == task.attention().path("items").size();
     String key = task.id() + (list ? "/item:" + index : "/message");
     store.commit(task, new Action(key, task.id(), kind, index, content, AlphaEvidence.json(refs),
-        AlphaEvidence.json(call.dependencies()), "QUEUED", null), value.path("checkpoint"), done);
+        AlphaEvidence.json(call.dependencies()), "QUEUED", null), value.path("checkpoint"), done,
+        stream, verified.readSeq(), now);
     if (done) {
       setFocus(null);
       clearUrgency(task.id());
@@ -581,36 +594,42 @@ final class AlphaForeground implements AutoCloseable {
       var row = Json.obj("action_key", action.key(), "kind", action.kind(), "index", action.index(),
           "delivery", action.delivery());
       if (action.delivery().equals("SENT")) row.put("message_id", action.receipt());
+      if (action.delivery().equals("FAILED")) row.put("channel_code", action.receipt());
       actions.add(row);
     }
     return result;
   }
 
-  /** Review the full dependencies and durably mark one logical key before handing it to the channel. */
-  JsonNode nextSend(JsonNode frame) throws SQLException, InterruptedException {
+  /** 直接交付已冻结的首项动作，先持久化交付时刻和期限。 */
+  JsonNode nextSend(JsonNode frame) throws SQLException {
     if (!admitAddress(frame)) return ignored();
     AlphaEvent.validateFields(frame, SEND_ADDRESS);
     String type = frame.path("chat_type").asText();
     String id = frame.path("chat_id").asText();
-    if (store.pendingInvalidation()) return Json.obj("type", "empty");
-    for (var action : store.queued(type, id)) {
-      Task task = store.task(action.event());
-      Instant now = Instant.now();
-      var dependencies = refs(action.dependencies());
-      var verified = read(context(task), dependencies, now);
-      if (verified == null) return Json.obj("type", "empty");
-      if (task.expired(now) || !verified.items().keySet().containsAll(dependencies)) {
-        store.delivery(action, "WITHHELD", "EVIDENCE_NO_LONGER_VALID");
-        continue;
-      }
-      store.attempt(action, stream, verified.readSeq(), now);
-      return Json.obj("type", "send", "action_key", action.key(), "conversation_id", task.audience(),
-          "content", action.content(), "source_refs", action.citations());
-    }
-    return Json.obj("type", "empty");
+    var queued = store.queued(type, id);
+    if (queued.isEmpty()) return Json.obj("type", "empty");
+    var action = queued.getFirst();
+    var task = store.task(action.event());
+    var handed = Instant.now();
+    long monotonic = System.nanoTime();
+    store.attempt(action, handed, handed.plus(SEND_TIMEOUT));
+    sendDeadlines.put(action.key(), monotonic + SEND_TIMEOUT.toNanos());
+    return Json.obj("type", "send", "action_key", action.key(), "conversation_id", task.audience(),
+        "content", action.content(), "source_refs", action.citations());
   }
 
-  /** Confirm a channel outcome once, allowing an uncertain attempt to be resolved by a trusted receipt. */
+  /** 仅结算在给定可信时刻之前已经过期的在途动作。 */
+  void expireSends(long observedNanos) throws SQLException {
+    var due = sendDeadlines.entrySet().stream()
+        .filter(entry -> observedNanos - entry.getValue() > 0).map(Map.Entry::getKey).toList();
+    for (String key : due) {
+      store.timeout(key);
+      sendDeadlines.remove(key);
+      System.err.println(Json.str(Json.obj("level", "ERROR", "code", "SEND_TIMEOUT", "action_key", key)));
+    }
+  }
+
+  /** 按受信入口接收时间结算首份有效凭据，迟到与未知结果不改账。 */
   JsonNode sendResult(JsonNode frame) throws SQLException {
     if (!admitAddress(frame)) return ignored();
     AlphaEvent.validateFields(frame, SEND_RESULT);
@@ -628,15 +647,20 @@ final class AlphaForeground implements AutoCloseable {
     String state = switch (outcome) {
       case "SUCCESS" -> "SENT";
       case "REJECTED" -> "FAILED";
-      default -> "UNCERTAIN";
+      default -> "ATTEMPTED";
     };
     if (previous == null) return delivery(key, "NOT_FOUND", null);
     if (Set.of("SENT", "FAILED").contains(previous.delivery())) {
+      if (previous.delivery().equals("FAILED") && store.timedOut(key))
+        return delivery(key, previous.delivery(), previous.receipt());
       if (receipt != null && (!state.equals(previous.delivery()) || !receipt.equals(previous.receipt())))
         return Json.obj("type", "error", "code", "DELIVERY_CONFLICT", "action_key", key);
       return delivery(key, previous.delivery(), previous.receipt());
     }
-    store.delivery(previous, state, receipt);
+    if (receipt != null) {
+      store.delivery(previous, state, receipt);
+      sendDeadlines.remove(key);
+    }
     return delivery(key, state, receipt);
   }
 

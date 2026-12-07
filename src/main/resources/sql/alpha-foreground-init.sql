@@ -47,6 +47,17 @@ CREATE TABLE IF NOT EXISTS foreground_focus (
   event_id TEXT REFERENCES foreground(event_id)
 );
 
+CREATE TABLE IF NOT EXISTS foreground_handoffs (
+  action_key TEXT PRIMARY KEY REFERENCES foreground_actions(action_key),
+  handed_at TEXT NOT NULL,
+  deadline_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS foreground_send_errors (
+  action_key TEXT PRIMARY KEY REFERENCES foreground_actions(action_key),
+  code TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS foreground_score_repair (
   score_id TEXT PRIMARY KEY,
   dispatched TEXT NOT NULL,
