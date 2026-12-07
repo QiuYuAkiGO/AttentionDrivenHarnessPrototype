@@ -43,7 +43,7 @@ class AlphaIngestMappingTest {
                 assertEquals(grpConv, p1.path("context").path("conversation_id").asText());
                 assertEquals(grpConv, p1.path("context").path("session_id").asText());
                 assertEquals("100001", p1.path("context").path("actor_id").asText());
-                assertEquals("ROUTER", p1.path("context").path("role").asText());
+                assertEquals("MASTER", p1.path("context").path("role").asText());
                 assertTrue(p1.path("context").path("qq").isMissingNode());
                 assertEquals("qq", p1.path("channel").path("platform").asText());
                 assertEquals("qq_group", p1.path("channel").path("type").asText());
@@ -66,6 +66,7 @@ class AlphaIngestMappingTest {
                 JsonNode p3 = server.ingestRequestsFor(MockMemoryV2Server.computeEventId(prvConv, "m-prv-map"))
                         .getFirst().body();
                 assertEquals("qq_private", p3.path("channel").path("type").asText());
+                assertEquals("MASTER", p3.path("context").path("role").asText());
                 assertEquals(ACCOUNT_ID, p3.path("context").path("qq").path("account_id").asText());
                 assertEquals(ALLOWED_PRIVATE_PEER_ID, p3.path("context").path("qq").path("peer_id").asText());
 

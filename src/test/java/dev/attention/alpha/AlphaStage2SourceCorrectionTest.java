@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class AlphaStage2SourceCorrectionTest {
 
     /**
-     * 正例：原发言人在原会话内依次执行 REPLACE 与 RETRACT，校验普通凭据、ROUTER 角色及修订号递增。
+     * 正例：原发言人在原会话内依次执行 REPLACE 与 RETRACT，校验普通凭据、MASTER 角色及修订号递增。
      *
      * @param tempDir JUnit 临时工作目录
      * @throws Exception 进程或网络异常
@@ -44,10 +44,10 @@ class AlphaStage2SourceCorrectionTest {
                 assertEquals(recordId, r1.path("record_id").asText());
                 assertEquals(2L, r1.path("revision").asLong());
 
-                // 核验发往 /v2/corrections 的请求使用普通服务凭据、ROUTER 角色与预期修订号。
+                // 核验发往 /v2/corrections 的请求使用普通服务凭据、MASTER 角色与预期修订号。
                 var httpReq = server.correctionRequests().getFirst();
                 assertEquals("Bearer " + TOKEN_VALUE, httpReq.auth());
-                assertEquals("ROUTER", httpReq.body().path("context").path("role").asText());
+                assertEquals("MASTER", httpReq.body().path("context").path("role").asText());
                 assertEquals(1L, httpReq.body().path("expected_revision").asLong());
                 assertEquals("REPLACE", httpReq.body().path("operation").asText());
 

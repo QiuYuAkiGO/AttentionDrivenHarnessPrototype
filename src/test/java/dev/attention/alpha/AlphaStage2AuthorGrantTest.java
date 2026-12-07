@@ -51,11 +51,11 @@ class AlphaStage2AuthorGrantTest {
                 assertEquals(revision, r1.path("revision").asLong());
                 assertFalse(r1.path("grant_id").asText().isBlank());
 
-                // 核验发往 Memory 的授权请求使用独立渠道凭据与 ORCHESTRATOR 角色。
+                // 核验发往 Memory 的授权请求使用独立渠道凭据与 MASTER 角色。
                 assertEquals(1, server.grantRequests().size());
                 var httpReq = server.grantRequests().getFirst();
                 assertEquals("Bearer " + GRANT_TOKEN_VALUE, httpReq.auth());
-                assertEquals("ORCHESTRATOR", httpReq.body().path("context").path("role").asText());
+                assertEquals("MASTER", httpReq.body().path("context").path("role").asText());
                 assertEquals(ALLOWED_PRIVATE_PEER_ID, httpReq.body().path("context").path("qq").path("peer_id").asText());
 
                 // 同键重投（仅变更 received_at）应沿用原回执，不得重复写入 Memory。

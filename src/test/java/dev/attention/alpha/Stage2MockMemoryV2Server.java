@@ -94,10 +94,16 @@ final class Stage2MockMemoryV2Server implements AutoCloseable {
     private final Map<String, ObjectNode> receiptsByKey = new ConcurrentHashMap<>();
     private final List<ChangeItem> changes = new CopyOnWriteArrayList<>();
 
+    private final List<RecordedHttp> ingestRequests = new CopyOnWriteArrayList<>();
     private final List<RecordedHttp> grantRequests = new CopyOnWriteArrayList<>();
     private final List<RecordedHttp> revokeRequests = new CopyOnWriteArrayList<>();
     private final List<RecordedHttp> correctionRequests = new CopyOnWriteArrayList<>();
     private final List<RecordedHttp> readRequests = new CopyOnWriteArrayList<>();
+    private final Map<String, HttpFailure> postFailuresByEventId = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> receipt503ByEventId = new ConcurrentHashMap<>();
+    private volatile boolean strictMasterRole;
+
+    private record HttpFailure(int status, String body) {}
 
     /**
      * 启动绑定到回环随机端口的阶段二模拟 Memory v2 服务器。
@@ -139,6 +145,80 @@ final class Stage2MockMemoryV2Server implements AutoCloseable {
      */
     String streamId() {
         return streamId;
+    }
+
+    /**
+     * 返回所有发往 {@code POST /v2/ingest} 的请求记录。
+     *
+     * @return 入账请求列表
+     */
+    List<RecordedHttp> ingestRequests() {
+        return List.copyOf(ingestRequests);
+    }
+
+    /**
+     * 开启或关闭严格单 MASTER 角色校验；开启后非精确 {@code "MASTER"} 的 POST 一律返回 400 {@code INVALID_INPUT/role}。
+     *
+     * @param strict 是否开启严格校验
+     */
+    void setStrictMasterRole(boolean strict) {
+        this.strictMasterRole = strict;
+    }
+
+    /**
+     * 为指定 {@code event_id} 注入一次 POST 失败响应（消费后即清除）。
+     *
+     * @param eventId 目标事件键
+     * @param status  HTTP 状态码
+     * @param body    JSON 错误体
+     */
+    void failNextPost(String eventId, int status, String body) {
+        postFailuresByEventId.put(eventId, new HttpFailure(status, body));
+    }
+
+    /**
+     * 控制指定 {@code event_id} 的 {@code GET /v2/receipts} 是否返回 503。
+     *
+     * @param eventId 目标事件键
+     * @param fail    是否返回 503
+     */
+    void setReceipt503(String eventId, boolean fail) {
+        if (fail) {
+            receipt503ByEventId.put(eventId, Boolean.TRUE);
+        } else {
+            receipt503ByEventId.remove(eventId);
+        }
+    }
+
+    /**
+     * 清空已记录的 HTTP 请求日志，便于重启后单独断言新一轮请求。
+     */
+    void clearRequestLogs() {
+        ingestRequests.clear();
+        grantRequests.clear();
+        revokeRequests.clear();
+        correctionRequests.clear();
+        readRequests.clear();
+    }
+
+    /**
+     * 校验严格模式下 POST 请求体的 {@code context.role} 是否为精确大写的 {@code "MASTER"}。
+     *
+     * @param ex  HTTP 交换上下文
+     * @param req 解析后的请求 JSON
+     * @return 校验通过返回 {@code true}；否则写出 400 并返回 {@code false}
+     * @throws IOException 写入异常
+     */
+    private boolean checkRoleIfStrict(HttpExchange ex, JsonNode req) throws IOException {
+        if (!strictMasterRole) {
+            return true;
+        }
+        JsonNode roleNode = req.path("context").path("role");
+        if (!roleNode.isTextual() || !"MASTER".equals(roleNode.asText())) {
+            sendJson(ex, 400, "{\"code\":\"INVALID_INPUT\",\"field\":\"role\"}");
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -208,10 +288,18 @@ final class Stage2MockMemoryV2Server implements AutoCloseable {
      */
     private synchronized void handleIngest(HttpExchange ex) throws IOException {
         try {
+            String auth = ex.getRequestHeaders().getFirst("Authorization");
             if (!checkToken(ex, normalToken)) return;
             JsonNode req = readJson(ex);
+            ingestRequests.add(new RecordedHttp(ex.getRequestMethod(), ex.getRequestURI().getPath(), auth, req));
+            if (!checkRoleIfStrict(ex, req)) return;
             String src = req.path("source_instance").asText();
             String eventId = req.path("event_id").asText();
+            HttpFailure injected = postFailuresByEventId.remove(eventId);
+            if (injected != null) {
+                sendJson(ex, injected.status(), injected.body());
+                return;
+            }
             String key = src + "\u0000" + eventId;
             if (receiptsByKey.containsKey(key)) {
                 sendJson(ex, 200, MAPPER.writeValueAsString(receiptsByKey.get(key)));
@@ -245,7 +333,12 @@ final class Stage2MockMemoryV2Server implements AutoCloseable {
         try {
             if (!checkToken(ex, normalToken)) return;
             Map<String, String> params = parseQuery(ex.getRequestURI().getRawQuery());
-            String key = params.getOrDefault("source_instance", "") + "\u0000" + params.getOrDefault("event_id", "");
+            String eventId = params.getOrDefault("event_id", "");
+            if (Boolean.TRUE.equals(receipt503ByEventId.get(eventId))) {
+                sendJson(ex, 503, "{\"code\":\"STORAGE_UNAVAILABLE\"}");
+                return;
+            }
+            String key = params.getOrDefault("source_instance", "") + "\u0000" + eventId;
             ObjectNode receipt = receiptsByKey.get(key);
             if (receipt == null) {
                 sendJson(ex, 200, "{\"status\":\"NOT_FOUND\"}");
@@ -271,9 +364,21 @@ final class Stage2MockMemoryV2Server implements AutoCloseable {
             JsonNode req = readJson(ex);
             if (path.endsWith("/revoke")) {
                 revokeRequests.add(new RecordedHttp(ex.getRequestMethod(), path, auth, req));
+                if (!checkRoleIfStrict(ex, req)) return;
+                HttpFailure injected = postFailuresByEventId.remove(req.path("event_id").asText());
+                if (injected != null) {
+                    sendJson(ex, injected.status(), injected.body());
+                    return;
+                }
                 handleRevokeGrant(ex, path, req);
             } else {
                 grantRequests.add(new RecordedHttp(ex.getRequestMethod(), path, auth, req));
+                if (!checkRoleIfStrict(ex, req)) return;
+                HttpFailure injected = postFailuresByEventId.remove(req.path("event_id").asText());
+                if (injected != null) {
+                    sendJson(ex, injected.status(), injected.body());
+                    return;
+                }
                 handleCreateGrant(ex, req);
             }
         } finally {
@@ -373,6 +478,12 @@ final class Stage2MockMemoryV2Server implements AutoCloseable {
             if (!checkToken(ex, normalToken)) return;
             JsonNode req = readJson(ex);
             correctionRequests.add(new RecordedHttp(ex.getRequestMethod(), ex.getRequestURI().getPath(), auth, req));
+            if (!checkRoleIfStrict(ex, req)) return;
+            HttpFailure injected = postFailuresByEventId.remove(req.path("event_id").asText());
+            if (injected != null) {
+                sendJson(ex, injected.status(), injected.body());
+                return;
+            }
             String key = req.path("source_instance").asText() + "\u0000" + req.path("event_id").asText();
             if (receiptsByKey.containsKey(key)) {
                 sendJson(ex, 200, MAPPER.writeValueAsString(receiptsByKey.get(key)));
@@ -420,6 +531,7 @@ final class Stage2MockMemoryV2Server implements AutoCloseable {
             if (!checkToken(ex, normalToken)) return;
             JsonNode req = readJson(ex);
             readRequests.add(new RecordedHttp(ex.getRequestMethod(), ex.getRequestURI().getPath(), auth, req));
+            if (!checkRoleIfStrict(ex, req)) return;
             String audience = req.path("context").path("conversation_id").asText();
             String use = req.path("use").asText("CITE");
 

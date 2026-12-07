@@ -67,6 +67,56 @@ final class AlphaProcessHarness implements AutoCloseable {
         command.add("--config");
         command.add(configPath.toAbsolutePath().toString());
 
+        return startProcess(command, workingDirectory, envOverrides);
+    }
+
+    /**
+     * 以显式指定的 JAR 或类路径启动历史基线版本的 Alpha 进程，用于黑盒升级恢复验证。
+     *
+     * @param jarOrClasspath   历史版本 JAR 路径或已编译类路径
+     * @param isJar            为 {@code true} 时使用 {@code -jar}，否则使用 {@code -cp ... dev.attention.Main}
+     * @param configPath       Alpha 配置文件路径
+     * @param workingDirectory 进程工作目录
+     * @param envOverrides     环境变量覆盖表
+     * @return 启动后的黑盒进程夹具
+     * @throws IOException 启动进程失败时抛出
+     */
+    static AlphaProcessHarness startExplicit(
+            String jarOrClasspath,
+            boolean isJar,
+            Path configPath,
+            Path workingDirectory,
+            Map<String, String> envOverrides) throws IOException {
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        List<String> command = new ArrayList<>();
+        command.add(javaBin);
+        if (isJar) {
+            command.add("-jar");
+            command.add(jarOrClasspath);
+        } else {
+            command.add("-cp");
+            command.add(jarOrClasspath);
+            command.add("dev.attention.Main");
+        }
+        command.add("alpha");
+        command.add("--config");
+        command.add(configPath.toAbsolutePath().toString());
+        return startProcess(command, workingDirectory, envOverrides);
+    }
+
+    /**
+     * 统一构造并启动子进程。
+     *
+     * @param command          完整命令行参数
+     * @param workingDirectory 进程工作目录
+     * @param envOverrides     环境变量覆盖表
+     * @return 启动后的黑盒进程夹具
+     * @throws IOException 启动进程失败时抛出
+     */
+    private static AlphaProcessHarness startProcess(
+            List<String> command,
+            Path workingDirectory,
+            Map<String, String> envOverrides) throws IOException {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.directory(workingDirectory.toFile());
         if (envOverrides != null) {
