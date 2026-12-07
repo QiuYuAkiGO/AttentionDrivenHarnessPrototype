@@ -65,6 +65,17 @@ final class AlphaMemory implements AutoCloseable {
     return new Health(stream.toLowerCase(java.util.Locale.ROOT), body.path("head_seq").longValue());
   }
 
+  /** 读取目标受众当前可引用的原文。 */
+  Response read(JsonNode query) throws InterruptedException {
+    return request("/v2/read", Json.str(query));
+  }
+
+  /** 在指定流和固定上界下读取变更页，首屏由服务端选择上界。 */
+  Response changes(String stream, long after, Long through) throws InterruptedException {
+    return request("/v2/changes?stream_id=" + encode(stream) + "&after=" + after
+        + (through == null ? "" : "&through=" + through), null);
+  }
+
   /** 使用固定写入源和事件键从 Memory 查询已有回执。 */
   Response lookup(String eventId) throws InterruptedException {
     return request("/v2/receipts?source_instance=" + encode(config.source()) + "&event_id=" + encode(eventId), null);

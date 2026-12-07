@@ -53,6 +53,9 @@ record AlphaControl(AlphaEvent event, String key, String path, ObjectNode reques
         for (String field : Set.of("content", "assertion", "topic", "reply_to")) {
           if (!frame.has(field)) continue;
           if (kind.equals("RETRACT")) throw new AlphaEvent.InvalidInput(field);
+          if (field.equals("topic") && frame.hasNonNull(field)) AlphaEvent.bounded(frame, field, 128);
+          if (field.equals("reply_to") && frame.hasNonNull(field)) reference(frame.path(field), field);
+          if (field.equals("assertion") && !frame.path(field).isObject()) throw new AlphaEvent.InvalidInput(field);
           request.set(field, frame.get(field));
         }
         yield CORRECTIONS;

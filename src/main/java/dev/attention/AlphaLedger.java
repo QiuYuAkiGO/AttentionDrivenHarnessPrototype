@@ -67,6 +67,7 @@ final class AlphaLedger implements AutoCloseable {
     Connection db = DriverManager.getConnection("jdbc:sqlite:" + directory.resolve("alpha.sqlite"));
     try {
       executeScript(db, "/sql/alpha-ledger-init.sql");
+      executeScript(db, "/sql/alpha-foreground-init.sql");
       return new AlphaLedger(db);
     } catch (SQLException e) {
       try { db.close(); } catch (SQLException close) { e.addSuppressed(close); }
@@ -120,12 +121,15 @@ final class AlphaLedger implements AutoCloseable {
   }
 
   /** 在一次 SQLite 写入中保存原始回复关系、首收时间与冻结的 HTTP 请求。 */
-  void insert(String key, AlphaEvent event, ObjectNode command) throws SQLException {
-    update("""
+  void insert(String key, AlphaEvent event, ObjectNode command, ObjectNode attention) throws SQLException {
+    transaction(() -> {
+      update("""
         INSERT INTO events (event_id,chat_type,chat_id,reply_id,first_received_at,path,request)
         VALUES (?,?,?,?,?,?,?)
         """, key, event.chatType(), event.chatId(), event.replyId(),
         event.received().toString(), INGEST, Json.str(command));
+      update("INSERT INTO foreground(event_id, attention) VALUES (?,?)", key, Json.str(attention));
+    });
   }
 
   /** 在同一写入中冻结控制命令及其本地受理状态。 */
@@ -133,11 +137,24 @@ final class AlphaLedger implements AutoCloseable {
     var event = control.event();
     String state = control.refusal() == null ? "PENDING" : "REFUSED";
     var details = control.refusal() == null ? Json.obj() : Json.obj("code", control.refusal());
-    update("""
-        INSERT INTO events (event_id,chat_type,chat_id,first_received_at,path,request,state,details)
-        VALUES (?,?,?,?,?,?,?,?)
-        """, control.key(), event.chatType(), event.chatId(), event.received().toString(),
-        control.path(), Json.str(control.request()), state, Json.str(details));
+    transaction(() -> {
+      update("""
+          INSERT INTO events (event_id,chat_type,chat_id,first_received_at,path,request,state,details)
+          VALUES (?,?,?,?,?,?,?,?)
+          """, control.key(), event.chatType(), event.chatId(), event.received().toString(),
+          control.path(), Json.str(control.request()), state, Json.str(details));
+      update("INSERT INTO control_identity VALUES (?,?)", control.key(), event.occurred().toString());
+    });
+  }
+
+  /** 比较控制事件来源时间，保留接收时间随重投变化的契约。 */
+  boolean matchesControlTime(AlphaControl control) throws SQLException {
+    try (var statement = db.prepareStatement("SELECT occurred_at FROM control_identity WHERE event_id=?")) {
+      statement.setString(1, control.key());
+      try (var rows = statement.executeQuery()) {
+        return rows.next() && rows.getString(1).equals(control.event().occurred().toString());
+      }
+    }
   }
 
   /** 在首次投递前持久记录写入尝试，供崩溃后判断回执归属。 */
@@ -159,6 +176,7 @@ final class AlphaLedger implements AutoCloseable {
   /** 启动校验通过后重置待写项的退避时间，使其可立即参加对账。 */
   void resetPendingSchedule() throws SQLException {
     executeScript(db, "/sql/alpha-ledger-reset-pending.sql");
+    executeScript(db, "/sql/alpha-foreground-recover.sql");
   }
 
   /** 保存待写项的有界指数退避，让其他已就绪事件可以先处理。 */
@@ -196,12 +214,36 @@ final class AlphaLedger implements AutoCloseable {
   }
 
   /** 绑定 SQL 参数并执行一条原子账本写入。 */
-  private void update(String query, Object... values) throws SQLException {
+  void update(String query, Object... values) throws SQLException {
     try (var statement = db.prepareStatement(query)) {
       for (int i = 0; i < values.length; i++) statement.setObject(i + 1, values[i]);
       statement.executeUpdate();
     }
   }
+
+  /** 已持有目录锁的单线程账本事务中的一组写入。 */
+  @FunctionalInterface
+  interface Writes {
+    /** 执行事务中的写入。 */
+    void run() throws SQLException;
+  }
+
+  /** 将业务操作涉及的全部写入事务化。 */
+  void transaction(Writes writes) throws SQLException {
+    db.setAutoCommit(false);
+    try {
+      writes.run();
+      db.commit();
+    } catch (SQLException | RuntimeException e) {
+      try { db.rollback(); } catch (SQLException rollback) { e.addSuppressed(rollback); }
+      throw e;
+    } finally {
+      db.setAutoCommit(true);
+    }
+  }
+
+  /** 返回同一事务连接，供单线程前台账本读取。 */
+  Connection connection() { return db; }
 
   /** 关闭 SQLite 连接，释放账本持有的数据库资源。 */
   @Override public void close() throws SQLException { db.close(); }

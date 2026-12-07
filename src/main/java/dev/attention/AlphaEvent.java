@@ -18,7 +18,7 @@ record AlphaEvent(
           + "(?:\\.[0-9]{1,9})?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})");
   static final Set<String> ENVELOPE = Set.of("op", "account_id", "chat_type", "chat_id",
       "sender_id", "message_id", "occurred_at", "received_at");
-  private static final Set<String> FIELDS = fields("content", "reply_to_message_id");
+  private static final Set<String> FIELDS = fields("content", "reply_to_message_id", "attention");
 
   /** 生成含可信信封与操作专属字段的白名单。 */
   static Set<String> fields(String... extras) {

@@ -43,10 +43,11 @@ final class AlphaSession {
   private final AlphaLedger ledger;
   private final AlphaMemory memory;
   private final AlphaLedger.Binding binding;
+  private final AlphaForeground foreground;
   private boolean needsHandshake;
 
   /** 核对 Memory 与本地身份绑定，再恢复本地待写项的对账资格。 */
-  private AlphaSession(AlphaConfig config, AlphaLedger ledger, AlphaMemory memory)
+  private AlphaSession(AlphaConfig config, AlphaLedger ledger, AlphaMemory memory, AlphaModel model)
       throws SQLException, InterruptedException {
     this.config = config;
     this.ledger = ledger;
@@ -63,6 +64,8 @@ final class AlphaSession {
       binding = existing;
     }
     ledger.resetPendingSchedule();
+    foreground = new AlphaForeground(config, ledger, memory, binding, model);
+    foreground.noteChange(health.head());
   }
 
   /**
@@ -81,8 +84,12 @@ final class AlphaSession {
            var lock = file.tryLock()) {
         if (lock == null) throw new Fatal("LOCAL_STORAGE_UNAVAILABLE", "dataDirectory");
         try (var ledger = AlphaLedger.open(config.directory());
-             var memory = new AlphaMemory(config)) {
-          new AlphaSession(config, ledger, memory).serve();
+             var memory = new AlphaMemory(config);
+             var model = new AlphaModel(config)) {
+          var session = new AlphaSession(config, ledger, memory, model);
+          try (var foreground = session.foreground) {
+            session.serve();
+          }
         }
       }
       return 0;
@@ -114,6 +121,7 @@ final class AlphaSession {
         }
         var entry = ledger.nextPending(config);
         if (entry != null) reconcile(entry);
+        foreground.tick();
       }
     } finally {
       reader.interrupt();
@@ -169,6 +177,9 @@ final class AlphaSession {
       return switch (AlphaEvent.text(frame, "op")) {
         case "receive" -> receive(frame);
         case "status" -> status(frame);
+        case "progress" -> foreground.progress(frame);
+        case "next_send" -> foreground.nextSend(frame);
+        case "send_result" -> foreground.sendResult(frame);
         case "grant", "revoke", "correct" -> control(frame, AlphaEvent.text(frame, "op"));
         default -> invalid("op");
       };
@@ -182,9 +193,11 @@ final class AlphaSession {
     var event = AlphaEvent.admit(frame, config);
     if (event == null) return Json.obj("type", "ignored", "code", "OUT_OF_SCOPE");
     String key = event.key(event.messageId());
+    var attention = AlphaAttention.parse(frame, event, ledger);
     var existing = ledger.find(key);
     if (existing != null) {
-      if (existing.matches(event, event.ingest(config, null))) return existing.result("receive");
+      if (existing.matches(event, event.ingest(config, null))
+          && foreground.store.task(key).attention().equals(attention)) return existing.result("receive");
       ledger.markConflict(key);
       return result("receive", key, "CONFLICT").put("code", CONFLICT);
     }
@@ -196,7 +209,8 @@ final class AlphaSession {
             "revision", reply.details().path("revision"));
     }
     // 先提交原始身份和冻结请求，进程在 HTTP 调用前后中断都能恢复对账。
-    ledger.insert(key, event, event.ingest(config, reference));
+    ledger.insert(key, event, event.ingest(config, reference), attention);
+    foreground.preempt();
     post(ledger.find(key));
     return ledger.find(key).result("receive");
   }
@@ -208,13 +222,17 @@ final class AlphaSession {
     String key = control.key();
     var entry = ledger.find(key);
     if (entry != null) {
-      if (entry.path().equals(control.path()) && Json.parse(entry.request()).equals(control.request()))
+      if (entry.path().equals(control.path()) && Json.parse(entry.request()).equals(control.request())
+          && ledger.matchesControlTime(control))
         return entry.result(operation);
       ledger.markConflict(key);
       return result(operation, key, "CONFLICT").put("code", CONFLICT);
     }
     ledger.insert(control);
-    if (control.refusal() == null) post(ledger.find(key));
+    if (control.refusal() == null) {
+      if (!operation.equals("grant")) foreground.invalidate();
+      post(ledger.find(key));
+    }
     return ledger.find(key).result(operation);
   }
 
@@ -236,7 +254,7 @@ final class AlphaSession {
     var response = memory.ingest(entry);
     var receipt = memory.receipt(entry, response);
     if (receipt != null) {
-      ledger.complete(entry.key(), "DURABLE", receipt);
+      complete(entry, receipt);
     } else if (response.status() == 409 && response.code().equals(CONFLICT)) {
       ledger.complete(entry.key(), "CONFLICT", Json.obj("code", CONFLICT));
     } else if (response.status() >= 400 && response.status() < 500 && !response.code().isEmpty()) {
@@ -257,7 +275,7 @@ final class AlphaSession {
     if (receipt != null) {
       // 绑定前的回执不能证明正文一致，交回同一路径让 Memory 判定重放。
       if (entry.sent() && receipt.path("seq").longValue() > binding.head())
-        ledger.complete(entry.key(), "DURABLE", receipt);
+        complete(entry, receipt);
       else post(entry);
     } else if (response.status() == 200 && response.body().path("status").asText().equals("NOT_FOUND")) {
       // 只有协议明确返回查无回执才可重投，HTTP 404 或查询失败仍保持待写。
@@ -266,6 +284,12 @@ final class AlphaSession {
       needsHandshake = response.status() == 0 || response.status() >= 500;
       ledger.defer(entry);
     }
+  }
+
+  /** 确认持久回执，并把权限与修订的水位传给后续前台读取。 */
+  private void complete(AlphaLedger.Entry entry, ObjectNode receipt) throws SQLException {
+    ledger.complete(entry.key(), "DURABLE", receipt);
+    if (entry.key().startsWith("cmd:")) foreground.noteChange(receipt.path("seq").longValue());
   }
 
   /**

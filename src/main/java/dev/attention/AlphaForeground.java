@@ -1,0 +1,615 @@
+package dev.attention;
+
+import static dev.attention.AlphaForegroundStore.Action;
+import static dev.attention.AlphaForegroundStore.Task;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+
+/** 会话线程上的全局单槽调度器，持久提交步骤并驱动受众绑定的渠道交付。 */
+final class AlphaForeground implements AutoCloseable {
+  private static final long COOLDOWN = Duration.ofSeconds(30).toNanos();
+  private static final Comparator<Task> ARRIVAL = Comparator.comparing(Task::received).thenComparing(Task::id);
+  private static final Set<String> SEND_ADDRESS = Set.of("op", "account_id", "chat_type", "chat_id");
+  private static final Set<String> SEND_RESULT = Set.of("op", "account_id", "chat_type", "chat_id",
+      "action_key", "outcome", "message_id", "channel_code");
+
+  /** 一项冻结评分及其预测参数。 */
+  private record Score(int importance, int urgency, double importanceRate, double urgencyRate,
+      Instant measured, Instant expires) {
+    /** 使用业务时间计算衰减后的综合评分。 */
+    double priority(Instant now) {
+      double minutes = Duration.between(measured, now).toMillis() / 60000.0;
+      return (bounded(importance + importanceRate * minutes)
+          + bounded(urgency + urgencyRate * minutes)) / 2;
+    }
+
+    /** 将两轴预测限制在契约分值区间。 */
+    private static double bounded(double score) { return Math.max(0, Math.min(100, score)); }
+  }
+
+  /** 绑定到同一受众和一组候选的单次模型调用。 */
+  private record Run(Future<JsonNode> future, Task execution, List<Task> candidates,
+      List<String> pool, ObjectNode prefix, Set<AlphaEvidence.Ref> evidence,
+      Set<AlphaEvidence.Ref> dependencies, Instant dispatched) {}
+
+  final AlphaForegroundStore store;
+  private final AlphaLedger ledger;
+  private final AlphaConfig config;
+  private final AlphaEvidence evidence;
+  private final AlphaModel model;
+  private final String stream;
+  private final Map<String, Score> scores = new HashMap<>();
+  private final Map<String, ObjectNode> prefixes = new HashMap<>();
+  private final Set<String> forced = new LinkedHashSet<>();
+  private List<String> scoredPool = List.of();
+  private Run running;
+  private String focus;
+  private long cooldownUntil;
+  private long nextCooldownSave;
+  private long knownSeq;
+  private long nextAttempt;
+
+  /** 从已验证的账本绑定恢复调度和发送状态。 */
+  AlphaForeground(AlphaConfig config, AlphaLedger ledger, AlphaMemory memory,
+      AlphaLedger.Binding binding, AlphaModel model) throws SQLException {
+    this.config = config;
+    this.ledger = ledger;
+    this.store = new AlphaForegroundStore(ledger);
+    this.evidence = new AlphaEvidence(memory, binding.stream());
+    this.model = model;
+    this.stream = binding.stream();
+    this.knownSeq = binding.head();
+    this.focus = store.focus();
+    this.forced.addAll(store.urgent());
+    long remaining = store.cooldown();
+    if (remaining > 0) cooldownUntil = System.nanoTime() + Math.min(remaining, COOLDOWN);
+  }
+
+  /** 本地落账后即检查可信的加急指令，无需等待其 Memory 回执。 */
+  void preempt() throws SQLException {
+    Instant now = Instant.now();
+    for (var source : store.openTasks().stream().filter(this::allowed).sorted(ARRIVAL).toList()) {
+      if (source.criticalConsumed() || !source.attention().path("isCritical").asBoolean()
+          || !source.eligible(now)) continue;
+      var targets = source.type().equals("nudge") ? related(source) : List.of(source.id());
+      var eligibleTargets = new ArrayList<String>();
+      for (String id : targets) {
+        var task = store.task(id);
+        if (task == null || !task.open() || !task.eligible(now)) continue;
+        eligibleTargets.add(id);
+        if (focus == null && running != null) stopRun();
+        if (focus != null && !id.equals(focus)) {
+          // 加急可撤销客户端调用，已交付的旧模型片段没有提交入口。
+          stopRun();
+          pauseFocus();
+          startCooldown();
+        }
+      }
+      store.consumeCritical(source.id(), eligibleTargets);
+      forced.addAll(eligibleTargets);
+    }
+  }
+
+  /** 失效命令已受理时废弃尚未提交的模型现场，防止迟到结果沿用旧权限。 */
+  void invalidate() throws SQLException {
+    stopRun();
+    scores.clear();
+    prefixes.clear();
+  }
+
+  /** 已确认的本地变更为后续读取设置最低可接受的水位。 */
+  void noteChange(long seq) { knownSeq = Math.max(knownSeq, seq); }
+
+  /** 推进步骤、到期和下一次模型调用，模型在独立线程等待网络。 */
+  void tick() throws SQLException, InterruptedException {
+    Instant now = Instant.now();
+    maintainCooldown();
+    preempt();
+    var open = store.openTasks().stream().filter(this::allowed).toList();
+    for (Task task : open) {
+      if (task.expired(now)) {
+        if (running != null && running.execution() != null && running.execution().id().equals(task.id()))
+          stopRun();
+        store.state(task.id(), "EXPIRED");
+        clearUrgency(task.id());
+        if (task.id().equals(focus)) setFocus(null);
+      } else if (task.ingest().equals("DURABLE") && task.type().equals("nudge") && task.eligible(now)) {
+        store.attach(task, related(task), true);
+      }
+    }
+    var candidates = store.openTasks().stream().filter(this::allowed)
+        .filter(task -> task.ingest().equals("DURABLE") && task.eligible(now) && !task.type().equals("nudge"))
+        .sorted(ARRIVAL).toList();
+    var pool = candidates.stream().map(Task::id).toList();
+    if (!pool.equals(scoredPool)) {
+      scores.clear();
+      prefixes.clear();
+      scoredPool = pool;
+    }
+    if (running != null) {
+      if (!running.future().isDone()) return;
+      finish(pool, now);
+      return;
+    }
+    for (String id : List.copyOf(forced)) {
+      Task task = store.task(id);
+      if (!task.open() || (!task.ingest().equals("PENDING") && !task.ingest().equals("DURABLE")))
+        clearUrgency(id);
+    }
+    if (candidates.isEmpty() || (nextAttempt != 0 && System.nanoTime() - nextAttempt < 0)
+        || store.pendingInvalidation()) return;
+
+    Task current = candidates.stream().filter(task -> task.id().equals(focus)).findFirst().orElse(null);
+    if (current == null && focus != null) setFocus(null);
+    var urgent = candidates.stream().filter(task -> forced.contains(task.id())).findFirst().orElse(null);
+    if (urgent != null) {
+      if (current != null && !urgent.id().equals(current.id())) {
+        pauseFocus();
+        startCooldown();
+      }
+      execute(urgent, now);
+      return;
+    }
+    // 等待已从本地受理的加急先完成入账，避免在空档恢复刚暂停的普通任务。
+    if (!forced.isEmpty() && open.stream().anyMatch(task -> forced.contains(task.id())
+        && task.ingest().equals("PENDING"))) return;
+    var due = new LinkedHashMap<String, List<Task>>();
+    for (var task : candidates) due.computeIfAbsent(task.audience(), ignored -> new ArrayList<>()).add(task);
+    for (var group : due.values()) {
+      if (group.stream().anyMatch(task -> !scores.containsKey(task.id())
+          || !now.isBefore(scores.get(task.id()).expires()))) {
+        score(group, current, pool, now);
+        return;
+      }
+    }
+    Task best = candidates.stream().max(Comparator.comparingDouble((Task t) -> priority(t, now))
+        .thenComparing(ARRIVAL.reversed())).orElseThrow();
+    if (current == null) {
+      execute(best, now);
+    } else {
+      double focused = priority(current, now);
+      double lead = priority(best, now) - focused;
+      if (!best.id().equals(current.id()) && lead > 0
+          && lead >= 10 * Math.min(1, (100 - focused) / 30)
+          && (cooldownUntil == 0 || System.nanoTime() - cooldownUntil >= 0)) {
+        pauseFocus();
+        startCooldown();
+        execute(best, now);
+      } else {
+        execute(current, now);
+      }
+    }
+  }
+
+  /** 组装同一受众的候选批评分，限定模型只能看到核验后的文本。 */
+  private void score(List<Task> candidates, Task current, List<String> pool, Instant now)
+      throws SQLException, InterruptedException {
+    Task first = candidates.getFirst();
+    Task contextFocus = current != null && current.audience().equals(first.audience()) ? current : null;
+    var refs = new LinkedHashSet<AlphaEvidence.Ref>();
+    for (Task task : candidates) refs.addAll(references(task));
+    var snapshot = read(context(first), refs, now);
+    if (snapshot == null) { delay(); return; }
+    var prefix = prefix(first.audience(), contextFocus, snapshot);
+    var rows = new ArrayList<ObjectNode>();
+    for (Task task : candidates) {
+      var taskRefs = references(task);
+      var visibleRefs = new LinkedHashSet<>(taskRefs);
+      if (contextFocus != null) visibleRefs.addAll(references(contextFocus));
+      recordEvidence(task, "score_batch", snapshot, visibleRefs, now);
+      var row = subject(task, snapshot);
+      row.set("evidence", Json.M.valueToTree(snapshot.modelItems(taskRefs)));
+      row.set("relatedIds", Json.M.valueToTree(related(task)));
+      rows.add(row);
+    }
+    var input = Json.obj("asOf", now, "focusId", contextFocus == null ? null : contextFocus.id(),
+        "candidates", rows);
+    running = new Run(model.submit("score_batch", prefix, input), null, candidates, pool, prefix,
+        Set.of(), Set.of(), now);
+  }
+
+  /** 发起当前焦点下一步执行，保存此次模型看到的完整依赖集合。 */
+  private void execute(Task task, Instant now) throws SQLException, InterruptedException {
+    var refs = references(task);
+    var snapshot = read(context(task), refs, now);
+    if (snapshot == null) { delay(); return; }
+    if (task.type().equals("checklist") && !snapshot.items().containsKey(own(task))) {
+      store.state(task.id(), "FAILED");
+      clearUrgency(task.id());
+      setFocus(null);
+      return;
+    }
+    ObjectNode cached = prefixes.remove(task.audience());
+    Task contextFocus = task.id().equals(focus) || task.count() > 0 ? task : null;
+    ObjectNode prefix = prefix(task.audience(), contextFocus, snapshot);
+    // 评分与执行共用同一现场。权限改变或焦点切换后只使用重新核验的新前缀。
+    if (prefix.equals(cached)) prefix = cached;
+    var input = Json.obj("target", subject(task, snapshot), "evidence", snapshot.modelItems(refs));
+    var available = new LinkedHashSet<>(refs);
+    available.retainAll(snapshot.items().keySet());
+    var dependencies = new LinkedHashSet<>(snapshot.items().keySet());
+    recordEvidence(task, "execute", snapshot, refs, now);
+    store.state(task.id(), "RUNNING");
+    setFocus(task.id());
+    running = new Run(model.submit("execute", prefix, input), task, List.of(), List.of(), prefix,
+        available, dependencies, now);
+  }
+
+  /** 只接受仍有资格的单槽结果，验证后再应用整个评分批或提交一步。 */
+  private void finish(List<String> pool, Instant now) throws SQLException, InterruptedException {
+    Run call = running;
+    running = null;
+    if (call.execution() == null && !call.pool().equals(pool)) return;
+    try {
+      JsonNode value = call.future().get();
+      if (value == null || !value.isObject()) throw new IllegalArgumentException("model result");
+      if (call.execution() == null) applyScores(call, value, now);
+      else if (call.execution().eligible(now) && call.execution().id().equals(focus)) {
+        var verified = read(context(call.execution()), call.dependencies(), now);
+        if (verified != null && verified.items().keySet().containsAll(call.dependencies())) {
+          commit(call, value);
+        } else {
+          store.state(call.execution().id(), "PAUSED");
+          delay();
+        }
+      }
+    } catch (ExecutionException | IllegalArgumentException e) {
+      if (call.execution() != null) {
+        store.state(call.execution().id(), "FAILED");
+        clearUrgency(call.execution().id());
+        setFocus(null);
+      }
+      delay();
+    }
+  }
+
+  /** 验证整个评分批的成员、分值和有效期，再一次性更新本地缓存。 */
+  private void applyScores(Run call, JsonNode result, Instant now) throws SQLException {
+    var byId = new HashMap<String, Task>();
+    call.candidates().forEach(task -> byId.put(task.id(), task));
+    var batch = new HashMap<String, Score>();
+    var times = new HashMap<String, ObjectNode>();
+    var rows = result.path("scores");
+    if (!rows.isArray() || rows.size() != byId.size()) throw new IllegalArgumentException("scores");
+    for (var row : rows) {
+      String id = text(row, "eventId");
+      var importance = row.path("baseImportance");
+      var urgency = row.path("baseUrgency");
+      var ir = row.path("importanceRatePerMin");
+      var ur = row.path("urgencyRatePerMin");
+      var life = row.path("validMinutes");
+      if (!byId.containsKey(id) || batch.containsKey(id) || !axis(importance) || !axis(urgency)
+          || !ir.isNumber() || !Double.isFinite(ir.doubleValue())
+          || !ur.isNumber() || !Double.isFinite(ur.doubleValue())
+          || !life.isIntegralNumber() || !life.canConvertToInt() || life.intValue() <= 0)
+        throw new IllegalArgumentException("scores");
+      Instant expiry = call.dispatched().plusSeconds(life.intValue() * 60L);
+      if (!expiry.isAfter(now)) throw new IllegalArgumentException("scores expired");
+      batch.put(id, new Score(importance.intValue(), urgency.intValue(), ir.doubleValue(),
+          ur.doubleValue(), call.dispatched(), expiry));
+      var task = byId.get(id);
+      times.put(id, AlphaAttention.modelTimes(row, task.received(), task.attention()));
+    }
+    ledger.transaction(() -> {
+      for (var row : rows) {
+        var task = byId.get(row.path("eventId").asText());
+        store.modelTimes(task.id(), times.get(task.id()));
+        if (task.state().equals("PENDING")) store.state(task.id(), "READY");
+        if (task.type().equals("message")) attachScoredNudges(task, row);
+      }
+    });
+    scores.putAll(batch);
+    prefixes.put(call.candidates().getFirst().audience(), call.prefix());
+  }
+
+  /** 只接受模型对本会话显式关联的催办判断。 */
+  private void attachScoredNudges(Task task, JsonNode row) throws SQLException {
+    var links = related(task);
+    var nudges = new ArrayList<String>();
+    for (var id : row.path("nudgeTargets")) {
+      if (id.isTextual() && links.contains(id.textValue())) nudges.add(id.textValue());
+    }
+    if (!nudges.isEmpty()) store.attachWithinTransaction(task, nudges, row.path("contextOnly").asBoolean(false));
+  }
+
+  /** 检查模型只提交当前合法步骤且引文属于本轮合格证据。 */
+  private void commit(Run call, JsonNode value) throws SQLException {
+    Task task = call.execution();
+    boolean list = task.type().equals("checklist");
+    String kind = list ? "append" : "notify";
+    int index = list ? task.count() : 0;
+    String content = text(value, "value");
+    if (!task.id().equals(text(value, "eventId")) || !kind.equals(text(value, "kind"))
+        || !value.path("index").isIntegralNumber() || !value.path("index").canConvertToInt()
+        || index != value.path("index").intValue() || !value.hasNonNull("checkpoint")
+        || (list && !task.attention().path("items").get(index).asText().equals(content)))
+      throw new IllegalArgumentException("execute");
+    var refs = new LinkedHashSet<AlphaEvidence.Ref>();
+    if (value.has("source_refs") && !value.path("source_refs").isArray())
+      throw new IllegalArgumentException("source_refs");
+    for (var raw : value.path("source_refs")) {
+      var ref = AlphaEvidence.Ref.read(AlphaControl.reference(raw, "source_refs"));
+      if (!call.evidence().contains(ref)) throw new IllegalArgumentException("source_refs");
+      refs.add(ref);
+    }
+    boolean done = !list || index + 1 == task.attention().path("items").size();
+    String key = task.id() + (list ? "/item:" + index : "/message");
+    store.commit(task, new Action(key, task.id(), kind, index, content, AlphaEvidence.json(refs),
+        AlphaEvidence.json(call.dependencies()), "QUEUED", null), value.path("checkpoint"), done);
+    if (done) {
+      setFocus(null);
+      clearUrgency(task.id());
+    }
+  }
+
+  /** 整理受众可见的已提交现场，失效依赖使整块检查点不进入模型。 */
+  private ObjectNode prefix(String audience, Task current, AlphaEvidence.Snapshot snapshot) throws SQLException {
+    if (current == null) return Json.obj("conversation_id", audience, "focusId", null, "committed", List.of());
+    var committed = new ArrayList<ObjectNode>();
+    boolean checkpointEligible = true;
+    for (var action : store.actions(current.id())) {
+      if (snapshot.items().keySet().containsAll(refs(action.dependencies())))
+        committed.add(Json.obj("kind", action.kind(), "index", action.index(), "value", action.content()));
+      else checkpointEligible = false;
+    }
+    return Json.obj("conversation_id", audience, "focusId", current.id(), "committed", committed,
+        "checkpoint", checkpointEligible ? current.checkpoint() : null);
+  }
+
+  /** 仅在事件原文通过 CITE 核验后才把正文和清单项交给模型。 */
+  private ObjectNode subject(Task task, AlphaEvidence.Snapshot snapshot) {
+    var own = snapshot.items().get(own(task));
+    var times = Json.obj("notBefore", task.time("notBefore"), "deadline", task.time("deadline"),
+        "expires", task.time("expires"), "blocksAt", task.time("blocksAt"));
+    var value = Json.obj("eventId", task.id(), "type", task.type(), "committedCount", task.count(),
+        "receivedAt", task.received(), "times", times);
+    if (own != null) {
+      value.set("text", own.path("text"));
+      if (task.type().equals("checklist")) value.set("items", task.attention().path("items"));
+    }
+    return value;
+  }
+
+  /** 登记模型现场中每批证据及递归上游的实际读取水位。 */
+  private void recordEvidence(Task task, String phase, AlphaEvidence.Snapshot snapshot,
+      Set<AlphaEvidence.Ref> exposed, Instant now) throws SQLException {
+    var applicable = new LinkedHashSet<>(exposed);
+    var pending = new ArrayList<>(applicable);
+    for (int index = 0; index < pending.size(); index++) {
+      JsonNode item = snapshot.items().get(pending.get(index));
+      if (item == null) continue;
+      for (var ref : AlphaEvidence.dependencies(item)) if (applicable.add(ref)) pending.add(ref);
+    }
+    store.recordEvidence(task, phase, stream, snapshot, applicable, now);
+  }
+
+  /** 汇总当前原文、显式引用、关联事实及历史检查点依赖。 */
+  private LinkedHashSet<AlphaEvidence.Ref> references(Task task) throws SQLException {
+    var refs = refs(task.attention().path("source_refs"));
+    refs.add(own(task));
+    for (String id : related(task)) {
+      var previous = store.task(id);
+      if (previous != null && previous.ingest().equals("DURABLE")) refs.add(own(previous));
+    }
+    for (Task update : store.relatedCandidates(task)) {
+      if (related(update).contains(task.id())) refs.add(own(update));
+    }
+    for (var action : store.actions(task.id())) refs.addAll(refs(action.dependencies()));
+    return refs;
+  }
+
+  /** Read explicit relations and the original in-conversation reply link. */
+  private List<String> related(Task task) {
+    var ids = new LinkedHashSet<String>();
+    for (var id : task.attention().path("relatedIds")) ids.add(id.asText());
+    if (task.replyId() != null)
+      ids.add("msg:" + Json.hash((task.audience() + "\n" + task.replyId()).getBytes(
+          java.nio.charset.StandardCharsets.UTF_8)));
+    ids.remove(task.id());
+    return List.copyOf(ids);
+  }
+
+  /** Reuse the authenticated source audience with the foreground reader role. */
+  private ObjectNode context(Task task) {
+    return ((ObjectNode) task.request().path("context")).deepCopy().put("role", "ORCHESTRATOR");
+  }
+
+  /** Advance the observed watermark only after verifying the fixed changes window. */
+  private AlphaEvidence.Snapshot read(ObjectNode context, Set<AlphaEvidence.Ref> refs, Instant now)
+      throws InterruptedException {
+    var snapshot = evidence.read(context, refs, now, knownSeq);
+    if (snapshot != null) knownSeq = Math.max(knownSeq, snapshot.through());
+    return snapshot;
+  }
+
+  /** Return the durable original observation reference. */
+  private static AlphaEvidence.Ref own(Task task) { return AlphaEvidence.Ref.read(task.receipt()); }
+
+  /** Restore references from normalized persisted JSON. */
+  private static LinkedHashSet<AlphaEvidence.Ref> refs(JsonNode node) {
+    var result = new LinkedHashSet<AlphaEvidence.Ref>();
+    node.forEach(ref -> result.add(AlphaEvidence.Ref.read(ref)));
+    return result;
+  }
+
+  /** Return read-only public progress without draft text or other audiences. */
+  JsonNode progress(JsonNode frame) throws SQLException {
+    AlphaEvent.validateFields(frame, Set.of("op", "event_id"));
+    String key = AlphaEvent.matching(frame, "event_id", AlphaAttention.MESSAGE_ID);
+    var task = store.task(key);
+    if (task == null || !allowed(task)) return AlphaSession.result("progress", key, "NOT_FOUND");
+    if (task.ingest().equals("REFUSED") || task.ingest().equals("CONFLICT"))
+      return ledger.find(key).result("progress");
+    if (!task.ingest().equals("DURABLE")) return AlphaSession.result("progress", key, "WAITING_INGEST");
+    var result = AlphaSession.result("progress", key, task.state()).put("committed_count", task.count())
+        .put("nudge_count", store.nudgeCount(key, Instant.now()));
+    var actions = result.putArray("actions");
+    for (var action : store.actions(key)) {
+      var row = Json.obj("action_key", action.key(), "kind", action.kind(), "index", action.index(),
+          "delivery", action.delivery());
+      if (action.delivery().equals("SENT")) row.put("message_id", action.receipt());
+      actions.add(row);
+    }
+    return result;
+  }
+
+  /** Review the full dependencies and durably mark one logical key before handing it to the channel. */
+  JsonNode nextSend(JsonNode frame) throws SQLException, InterruptedException {
+    if (!admitAddress(frame)) return ignored();
+    AlphaEvent.validateFields(frame, SEND_ADDRESS);
+    String type = frame.path("chat_type").asText();
+    String id = frame.path("chat_id").asText();
+    if (store.pendingInvalidation()) return Json.obj("type", "empty");
+    for (var action : store.queued(type, id)) {
+      Task task = store.task(action.event());
+      Instant now = Instant.now();
+      var dependencies = refs(action.dependencies());
+      var verified = read(context(task), dependencies, now);
+      if (verified == null) return Json.obj("type", "empty");
+      if (task.expired(now) || !verified.items().keySet().containsAll(dependencies)) {
+        store.delivery(action, "WITHHELD", "EVIDENCE_NO_LONGER_VALID");
+        continue;
+      }
+      store.attempt(action, stream, verified.readSeq(), now);
+      return Json.obj("type", "send", "action_key", action.key(), "conversation_id", task.audience(),
+          "content", action.content(), "source_refs", action.citations());
+    }
+    return Json.obj("type", "empty");
+  }
+
+  /** Confirm a channel outcome once, allowing an uncertain attempt to be resolved by a trusted receipt. */
+  JsonNode sendResult(JsonNode frame) throws SQLException {
+    if (!admitAddress(frame)) return ignored();
+    AlphaEvent.validateFields(frame, SEND_RESULT);
+    String key = AlphaEvent.bounded(frame, "action_key", 256);
+    String outcome = AlphaControl.choice(frame, "outcome", Set.of("SUCCESS", "UNKNOWN", "REJECTED"));
+    if (!outcome.equals("SUCCESS") && frame.has("message_id")) throw new AlphaEvent.InvalidInput("message_id");
+    if (!outcome.equals("REJECTED") && frame.has("channel_code"))
+      throw new AlphaEvent.InvalidInput("channel_code");
+    String receipt = switch (outcome) {
+      case "SUCCESS" -> AlphaEvent.bounded(frame, "message_id", 128);
+      case "REJECTED" -> AlphaEvent.bounded(frame, "channel_code", Integer.MAX_VALUE);
+      default -> null;
+    };
+    var previous = store.attempted(frame.path("chat_type").asText(), frame.path("chat_id").asText(), key);
+    String state = switch (outcome) {
+      case "SUCCESS" -> "SENT";
+      case "REJECTED" -> "FAILED";
+      default -> "UNCERTAIN";
+    };
+    if (previous == null) return delivery(key, "NOT_FOUND", null);
+    if (Set.of("SENT", "FAILED").contains(previous.delivery())) {
+      if (receipt != null && (!state.equals(previous.delivery()) || !receipt.equals(previous.receipt())))
+        return Json.obj("type", "error", "code", "DELIVERY_CONFLICT", "action_key", key);
+      return delivery(key, previous.delivery(), previous.receipt());
+    }
+    store.delivery(previous, state, receipt);
+    return delivery(key, state, receipt);
+  }
+
+  /** Check the syntactic and allowlist properties of an authenticated adapter address. */
+  private boolean admitAddress(JsonNode frame) {
+    String account = AlphaEvent.matching(frame, "account_id", AlphaConfig.ACCOUNT);
+    if (!account.equals(config.account())) return false;
+    String type = AlphaControl.choice(frame, "chat_type", Set.of("group", "private"));
+    String id = AlphaEvent.matching(frame, "chat_id",
+        type.equals("group") ? AlphaConfig.GROUP : AlphaConfig.ACCOUNT);
+    return config.allows(type, id);
+  }
+
+  /** Create the adapter result without including outbox content. */
+  private static ObjectNode delivery(String key, String state, String receipt) {
+    var result = Json.obj("type", "result", "op", "send_result", "action_key", key, "delivery", state);
+    if (state.equals("SENT")) result.put("message_id", receipt);
+    if (state.equals("FAILED")) result.put("channel_code", receipt);
+    return result;
+  }
+
+  /** Keep blocked addresses indistinguishable from any other out-of-scope adapter event. */
+  private static ObjectNode ignored() { return Json.obj("type", "ignored", "code", "OUT_OF_SCOPE"); }
+
+  /** Verify the task still belongs to the current adapter allowlist. */
+  private boolean allowed(Task task) { return config.allows(task.chatType(), task.chatId()); }
+
+  /** Apply the stored score as of the current business time. */
+  private double priority(Task task, Instant now) { return scores.get(task.id()).priority(now); }
+
+  /** Require a bounded integer score axis. */
+  private static boolean axis(JsonNode value) {
+    return value.isIntegralNumber() && value.canConvertToInt() && value.intValue() >= 0 && value.intValue() <= 100;
+  }
+
+  /** Require nonempty text from the model boundary. */
+  private static String text(JsonNode parent, String field) {
+    JsonNode value = parent.path(field);
+    if (!value.isTextual() || value.textValue().isBlank()) throw new IllegalArgumentException(field);
+    return value.textValue();
+  }
+
+  /** Defer retry briefly when the evidence service or model is unavailable. */
+  private void delay() { nextAttempt = System.nanoTime() + Duration.ofSeconds(1).toNanos(); }
+
+  /** Cancel the active model call and revoke its privilege to commit. */
+  private void stopRun() throws SQLException {
+    if (running == null) return;
+    Run interrupted = running;
+    running = null;
+    interrupted.future().cancel(true);
+    if (interrupted.execution() != null) store.state(interrupted.execution().id(), "PAUSED");
+  }
+
+  /** Persist the old focus as resumable while removing its active priority claim. */
+  private void pauseFocus() throws SQLException {
+    if (focus != null) store.state(focus, "PAUSED");
+    setFocus(null);
+  }
+
+  /** 让重启恢复同一焦点，避免冷却期内重新选定优先级最高的候选。 */
+  private void setFocus(String id) throws SQLException {
+    store.focus(id);
+    focus = id;
+  }
+
+  /** 已完成或终止的加急不再占据优先位置。 */
+  private void clearUrgency(String id) throws SQLException {
+    if (forced.remove(id)) store.clearUrgency(id);
+  }
+
+  /** Begin a fresh ordinary-preemption cooldown at the actual switch boundary. */
+  private void startCooldown() throws SQLException {
+    store.cooldown(COOLDOWN);
+    long now = System.nanoTime();
+    cooldownUntil = now + COOLDOWN;
+    nextCooldownSave = now + Duration.ofSeconds(1).toNanos();
+  }
+
+  /** Save a conservative monotonic duration for restart without using wall time. */
+  private void maintainCooldown() throws SQLException {
+    long now = System.nanoTime();
+    if (cooldownUntil == 0 || now - nextCooldownSave < 0) return;
+    long remaining = Math.max(0, cooldownUntil - now);
+    store.cooldown(remaining);
+    if (remaining == 0) cooldownUntil = 0;
+    nextCooldownSave = now + Duration.ofSeconds(1).toNanos();
+  }
+
+  /** Clean shutdown with the final monotonic cooldown and without retaining a draft task. */
+  @Override public void close() throws SQLException {
+    stopRun();
+    if (cooldownUntil != 0) store.cooldown(Math.max(0, cooldownUntil - System.nanoTime()));
+  }
+}
