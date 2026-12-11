@@ -145,6 +145,7 @@ final class Stage3BMockMemoryV2Server implements AutoCloseable {
         this.server.createContext("/v2/visibility-grants", this::handleVisibilityGrants);
         this.server.createContext("/v2/corrections", this::handleCorrections);
         this.server.createContext("/v2/read", this::handleRead);
+        this.server.createContext("/v2/recall", this::handleRecall);
         this.server.createContext("/v2/changes", this::handleChanges);
         this.server.start();
     }
@@ -491,6 +492,64 @@ final class Stage3BMockMemoryV2Server implements AutoCloseable {
                 item.put("citation_scope", targetConv);
             }
         }
+        sendJson(ex, 200, resp.toString());
+    }
+
+    /**
+     * 为合流后的 3A 缺口检索提供最小合规 {@code POST /v2/recall} 响应。
+     *
+     * @param ex HTTP 交换上下文
+     * @throws IOException 读写异常
+     */
+    private void handleRecall(HttpExchange ex) throws IOException {
+        if (!requireAuth(ex, normalToken)) {
+            return;
+        }
+        JsonNode req = readJson(ex);
+        String targetConv = req.path("context").path("conversation_id").asText("");
+        String use = req.path("use").asText("CITE");
+        int limit = req.path("limit").asInt(5);
+        ObjectNode resp = MAPPER.createObjectNode();
+        resp.put("stream_id", streamId);
+        resp.put("read_seq", seqGen.get());
+        ArrayNode items = resp.putArray("items");
+        int count = 0;
+        for (StoredRecord rec : records.values()) {
+            if (count >= limit) {
+                break;
+            }
+            if (!"ONLINE".equals(rec.status) || !"observation".equals(rec.kind)) {
+                continue;
+            }
+            if (!isAuthorized(rec, targetConv, use)) {
+                continue;
+            }
+            ObjectNode item = items.addObject();
+            ObjectNode ref = item.putObject("ref");
+            ref.put("record_id", rec.recordId);
+            ref.put("revision", rec.revision);
+            item.putArray("source_refs").add(ref.deepCopy());
+            item.put("status", "ONLINE");
+            item.put("kind", rec.kind);
+            item.put("basis", rec.basis);
+            item.put("view", "L1");
+            item.put("text", rec.content);
+            item.put("occurred_at", rec.occurredAt);
+            item.put("speaker", rec.speaker);
+            item.put("source_venue", rec.sourceVenue);
+            item.put("assertion_active", true);
+            item.put("evidence_active", true);
+            if ("READ".equals(use)) {
+                item.put("use", "READ");
+            } else {
+                item.put("citation_scope", targetConv);
+            }
+            count++;
+        }
+        ObjectNode assessment = resp.putObject("assessment");
+        assessment.put("state", items.isEmpty() ? "NOT_FOUND" : "DIRECT");
+        assessment.put("sufficient", !items.isEmpty());
+        assessment.put("absence_confirmed", false);
         sendJson(ex, 200, resp.toString());
     }
 
