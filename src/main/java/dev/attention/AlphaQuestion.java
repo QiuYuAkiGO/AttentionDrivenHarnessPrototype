@@ -352,22 +352,31 @@ final class AlphaQuestion {
       for (var ref : batch) {
         var first = found.get(ref);
         if (!direct(ref, first)) continue;
-        var body = first.path("text").textValue();
-        int length = count(body);
-        Integer expected = input.allowed().get(ref).codepoints();
-        if (expected == null || expected < length) continue;
-        if (expected > length) {
-          if (length != 16384) continue;
-          var tail = memory.read(List.of(ref), AlphaQuestionMemory.Use.SOURCE, false, length, 16384).get(ref);
-          if (!direct(ref, tail)) continue;
-          String rest = tail.path("text").textValue();
-          if (length + count(rest) != expected) continue;
-          body += rest;
-        }
+        String body = readBody(ref, first, input.allowed().get(ref).codepoints());
+        if (body == null) continue;
         var complete = Json.obj("text", body);
         bodies.put(ref, complete);
         dependencies.add(ref);
       }
+    }
+  }
+
+  /** 原文来源读取可分窗；未知长度时需要短窗口证明确实已经到尾。 */
+  private String readBody(AlphaEvidence.Ref ref, JsonNode first, Integer expected)
+      throws InterruptedException, AlphaQuestionMemory.Unavailable {
+    var body = new StringBuilder();
+    String window = first.path("text").textValue();
+    int offset = 0;
+    while (true) {
+      body.append(window);
+      int length = count(window);
+      offset += length;
+      if (expected != null && offset > expected) return null;
+      if (length < 16384 || expected != null && offset == expected)
+        return expected == null || offset == expected ? body.toString() : null;
+      var next = memory.read(List.of(ref), AlphaQuestionMemory.Use.SOURCE, false, offset, 16384).get(ref);
+      if (!direct(ref, next)) return null;
+      window = next.path("text").textValue();
     }
   }
 
