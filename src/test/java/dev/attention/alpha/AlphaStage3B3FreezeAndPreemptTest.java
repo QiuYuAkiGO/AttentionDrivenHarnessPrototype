@@ -108,13 +108,16 @@ class AlphaStage3B3FreezeAndPreemptTest {
                         TIMEOUT).path("event_id").asText();
 
                 JsonNode fgDone = pollProgress(harness, fgEv,
-                        n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(12));
-                assertEquals("DONE", fgDone.path("state").asText(), "前台消息应抢占后台并优先完成");
-                assertEquals(1, cloud.maxConcurrentCalls(), "前后台必须严格共享单推理槽");
+                        n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(8));
+                assertEquals("DONE", fgDone.path("state").asText(),
+                        "前台消息应立即取消并抢占在途后台调用、在 60 秒桩挂起窗口内 8 秒完成");
+                int candsBeforeRelease = mem.candidateRequests().size();
 
-                // 放行被取消的旧回调后，再核验空 pages 也不得伪造 EMPTY。
+                // 放行被取消的旧回调后，核验迟到回调不得提交候选且空 pages 不得伪造 EMPTY。
                 dreamRelease.countDown();
                 Thread.sleep(600);
+                assertEquals(candsBeforeRelease, mem.candidateRequests().size(),
+                        "被取消的旧后台回调放行后不得提交候选");
                 JsonNode st = harness.sendAndReadJson(wikiStatusJson("group", ALLOWED_GROUP_ID), TIMEOUT);
                 assertNotEquals("EMPTY", st.path("state").asText(), "仍有有效事实时返回空 pages 绝不得发布 EMPTY");
 
