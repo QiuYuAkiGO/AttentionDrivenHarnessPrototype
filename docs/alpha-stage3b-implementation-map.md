@@ -15,12 +15,19 @@ record Audience(String characterId, String streamId, String conversationId) {}
 record RecordRef(String recordId, String revision16) {}          // 64 位小写十六进制 + 正整数
 record ChangeSeq(long value) {}                                   // 受众内事实变更序号，从 1 起
 
-record ChangeEntry(ChangeSeq seq, RecordRef ref, Integer codepoints, String stableKey) {}
-// codepoints 未知为 null；不含正文，不触发 Memory 搜索
+enum ChangeKind { SOURCE, INVALIDATION }   // 新来源 / 失效目标
+
+record ChangeEntry(ChangeSeq seq, ChangeKind kind, AlphaEvidence.Ref ref, AlphaEvidence.Ref target,
+                   Integer codepoints, String correlation) {}
+// kind=SOURCE 时 target 为 null；kind=INVALIDATION 时 ref 为失效依据、target 为被失效的精确修订。
+// codepoints 未知为 null；correlation 是受信关联标识（回复/更正链），无关联为 null。
+// 不含正文，不触发 Memory 搜索。
 
 enum SnapshotState { ABSENT, EMPTY, PUBLISHED }
 
-record PageSnapshot(String name, RecordRef ref, String sha256, int codepoints) {}
+record PageSnapshot(String name, PageKind kind, AlphaEvidence.Ref ref, String sha256,
+                    int codepoints, List<AlphaEvidence.Ref> sourceRefs, JsonNode page) {}
+// kind: TOPIC / INDEX；sourceRefs 为该页直接依赖；page 为清单里的结构化内容（3A 重渲染与行级依赖核对用）
 
 record CurrentSnapshot(SnapshotState state, String generationId, String baseGenerationId,
                        int revision, long factWatermark, Map<String, PageSnapshot> pages,
@@ -28,10 +35,17 @@ record CurrentSnapshot(SnapshotState state, String generationId, String baseGene
 
 record PendingPage(List<ChangeEntry> entries, Long nextCursor, long throughWatermark) {}
 
+record FrozenSnapshot(CurrentSnapshot snapshot, long throughWatermark, long inboundSeq) {}
+// 按"问句在持久入站顺序中的位置"冻结：throughWatermark 只含该位置之前已登记的变更，
+// 不取活动代水位、也不取当时的全局最大序号。
+
 record FactSpan(int start, int end) {}                            // Unicode 码点，零基半开
 
-record Registration(String eventKey, Audience audience, List<FactSpan> factSpans,
-                    RecordRef ref, Instant occurredAt, String invalidatedTargetOrSource) {}
+record Registration(String eventKey,        // = AlphaEvent.key(messageId)，与 AlphaLedger.Entry.key()/Task.id() 同值
+                    Audience audience, List<FactSpan> factSpans,
+                    AlphaEvidence.Ref ref, Instant occurredAt,
+                    AlphaEvidence.Ref invalidatedTarget, String operationKey) {}
+// 跨会话更正/授权：按 operationKey + 已核验变更身份去重，再按受影响受众分别登记。
 
 record VerifiedManifest(String generationId, String sha256, int revision, long factWatermark,
                         Map<String, PageSnapshot> pages) {}
@@ -51,6 +65,10 @@ interface WikiBoundary {
 
   /** 读侧：固定一代返回不可变快照；生成中的资料永不出现在这里。 */
   CurrentSnapshot current(Audience audience);
+
+  /** 读侧：按问句的持久入站位置冻结水位并取同一代快照（一次调用，避免"先取水位再取代"的漏读/误纳）。
+   *  inboundEventKey = AlphaEvent.key(问句 messageId)，须已在 alpha_inbound 登记。 */
+  FrozenSnapshot freeze(Audience audience, String inboundEventKey);
 
   /** 读侧：取 (after, through] 内已登记的变更元数据，按本受众序号升序分页，不返回正文。 */
   PendingPage pendingFor(Audience audience, long afterWatermark, long throughWatermark,
@@ -80,7 +98,8 @@ interface WikiBoundary {
 | 表 | 关键列 | 用途 |
 | --- | --- | --- |
 | `wiki_audience` | `scope_key` PK，`character_id/stream_id/conversation_id`，`fact_watermark`，`revision`，`active_generation`，`worker_state`，`first_seen_at` | 受众与活动指针 |
-| `wiki_change` | `scope_key`，`seq`，`event_key`，`record_id`，`record_rev`，`codepoints`，`arrived_at`，`consumed_gen` | 事实变更日志（B1） |
+| `wiki_change` | `scope_key`，`seq`，`event_key`，`kind`（SOURCE/INVALIDATION），`record_id`，`record_rev`，`target_id`，`target_rev`，`codepoints`，`correlation`，`arrived_at`，`consumed_gen` | 事实变更日志（B1） |
+| `alpha_inbound` | `global_seq` INTEGER PK AUTOINCREMENT，`event_key` UNIQUE | 持久入站顺序，供 `freeze()` 按问句位置截断 |
 | `wiki_queue` | `scope_key`，`oldest_arrived_at`，`pending_count` | 待办与最老等待（B2） |
 | `wiki_generation` | `generation_id` PK，`scope_key`，`base_generation`，`revision`，`fact_watermark`，`state`（BUILDING/STAGED/VERIFIED/ACTIVE/ABANDONED），`manifest_sha256`，`created_at` | 代状态机 |
 | `wiki_retry` | `scope_key`，`generation_id`，`backoff_until`，`reason` | 失败退避（B2 末） |
@@ -92,7 +111,7 @@ interface WikiBoundary {
 
 ```
 <data>/wiki/<scope_key>/<generation_id>/manifest.json
-<data>/wiki/<scope_key>/<generation_id>/<page>.md        # 页名白名单 ^[a-z][a-z0-9-]{0,63}$
+<data>/wiki/<scope_key>/<generation_id>/<page>.md        # 页名白名单：^[a-z][a-z0-9-]{0,63}$，另允许 _index 与分片名 _index-<层>-<序号>
 ```
 
 `scope_key = lowerhex(sha256(character_id + LF + stream_id + LF + conversation_id))`。写文件先写临时名再原子改名；`manifest.json` 最后落盘。
@@ -117,7 +136,7 @@ IDLE ──(有积压 且 空闲边界满足)──▶ BUILDING ──(暂存完
   或 (前台槽真正空闲 && (pending_count ≥ 32 || oldest_pending_ms ≥ 600_000))
 ```
 
-- 就绪队列按 `oldest_arrived_at` 升序，同刻按 `scope_key` ASCII 升序。
+- 就绪队列按 `oldest_arrived_at` 升序，同刻按**规范会话 ID**（`character_id` + LF + `stream_id` + LF + `conversation_id`）的 ASCII 升序。
 - 每轮取一个受众的一个批次：最早连续至多 32 条变更；批次结束换下一个受众，剩余者重新到队尾。
 - 前台持续空闲时批次之间直接轮转，不重算 60 秒。
 - 失败：该受众写 `backoff_until`（指数退避，上限 10 分钟），到期仍积压则重新入队。
@@ -143,6 +162,8 @@ IDLE ──(有积压 且 空闲边界满足)──▶ BUILDING ──(暂存完
 ## 9. 双份回读（B5）
 
 逐页比对：本地字节 / 结构渲染字节 / Memory 精确修订正文，三者 SHA-256、码点数一致；再核对索引、可达页、链接目的、事实引文、受众与依赖。全部通过后写 `manifest.json` 并持久化 `VERIFIED`。
+
+拒绝时写入 `wiki_reject(scope_key, generation_id, reason, detail, at)`，保留四类原因（基准前进 / 依据撤权 / 构建失格 / 清单不全）与后台结果；**不**计入阶段二的渠道发送 ERROR 计数（那个计数专用于渠道）。
 
 最后一刻再核验：已用依据仍有效、基准仍是当前代、本批仍具备提交资格。
 
@@ -197,6 +218,8 @@ interface InferenceSlot {
 
 实现方需要提供、测试方需要使用的三样：
 
+测试一律从正式入口走（`AlphaEvent` 入站 → 正式 receive → 正式模型/Memory 端点），不为测试加开关。
+
 1. `Clock` 注入：墙钟与单调钟分开，测试可 `advance(60s)` 而不真等。
 2. `FakeMemory`：实现 `/v2/candidates`、receipts、`/v2/read` 三类端点，可编排"响应丢失""基准前进""依据撤权""字节差 1"四类故障。
 3. `FakeModel`：按 `operation` 返回固定 `notes`/`pages`，可编排"漏回 pages""refs 不属于本批""空页但仍有有效事实"。
@@ -209,6 +232,10 @@ interface InferenceSlot {
 
 ## 16. 待确认（交 3A / 测试方）
 
-1. `register()` 的 `eventKey` 命名与阶段一稳定事件键是否完全一致（我按 `阶段一 stable event key` 实现，需 Sol 确认取哪个字段组合）。
-2. `pendingFor()` 分页上界取 128 是否与 3A 现有读取批量一致。
-3. `ActivationResult` 的四种失败原因是否需要映射到既有 `ERROR` 计数（阶段二 10 秒超时那套）。
+已确认（2026-12-11 @做题龙-Sol）：
+- 登记键 = `AlphaEvent.key(messageId)`，与 `AlphaLedger.Entry.key()`、`Task.id()` 同值；跨会话更正/授权按稳定操作键 + 已核验变更身份去重，再按受影响受众分别登记。
+- `pendingFor()` 分页上界 128 可用；问答正文预算仍是每问 8 条 / 2,048 码点。
+- B5 四种拒绝保留原因与后台结果；阶段二渠道发送 `ERROR` 计数专用于渠道，不混用。
+
+仍需 3A 侧确认：
+- `freeze()` 的 `inboundEventKey` 在 MIXED 路由里的取得时机（应在登记 `fact_spans` 之后、进入路由之前）。
