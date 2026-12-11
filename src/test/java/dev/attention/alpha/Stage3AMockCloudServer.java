@@ -57,6 +57,9 @@ final class Stage3AMockCloudServer implements AutoCloseable {
     private final Map<String, ClassificationRule> classificationBySubstr = new ConcurrentHashMap<>();
     private final Map<String, Queue<String>> scriptedByOperation = new ConcurrentHashMap<>();
     private final Map<String, Function<JsonNode, String>> dynamicHandlers = new ConcurrentHashMap<>();
+    private volatile boolean requireJsonWordInJsonMode;
+    private volatile boolean forceDeepSeekJson400;
+    private final AtomicInteger jsonMode400Count = new AtomicInteger(0);
 
     /**
      * 启动绑定到回环随机端口的阶段 3A 模拟模型服务器。
@@ -111,6 +114,34 @@ final class Stage3AMockCloudServer implements AutoCloseable {
     }
 
     /**
+     * 开启后按 DeepSeek JSON Mode 规则校验：凡 {@code response_format.type="json_object"} 的请求，
+     * 其 {@code system} 或 {@code user} 消息必须包含字面量 {@code json}（不区分大小写），否则返回 HTTP 400。
+     *
+     * @param require 是否启用严格字面量校验
+     */
+    void setRequireJsonWordInJsonMode(boolean require) {
+        this.requireJsonWordInJsonMode = require;
+    }
+
+    /**
+     * 强制对 {@code select_topics}/{@code assess_coverage}/{@code execute} 返回 DeepSeek JSON Mode 400 错误。
+     *
+     * @param force 是否强制返回 400
+     */
+    void setForceDeepSeekJson400(boolean force) {
+        this.forceDeepSeekJson400 = force;
+    }
+
+    /**
+     * 返回因 JSON Mode 规则被拒绝并返回 HTTP 400 的次数。
+     *
+     * @return 400 拒绝计数
+     */
+    int jsonMode400Count() {
+        return jsonMode400Count.get();
+    }
+
+    /**
      * 返回迄今记录的全部模型调用快照。
      *
      * @return 只读调用列表
@@ -154,6 +185,21 @@ final class Stage3AMockCloudServer implements AutoCloseable {
             JsonNode payload = findOperationPayload(messages);
             String operation = payload.path("operation").asText("unknown");
             calls.add(new RecordedModelCall(raw, body, operation, payload));
+
+            boolean isJsonObjectMode = "json_object".equals(body.path("response_format").path("type").asText(""));
+            if (forceDeepSeekJson400
+                    && ("select_topics".equals(operation) || "assess_coverage".equals(operation) || "execute".equals(operation))) {
+                jsonMode400Count.incrementAndGet();
+                sendErrorResponse(exchange, 400,
+                        "{\"error\":{\"message\":\"Prompt must contain the word 'json' in some form, to use 'response_format' of type 'json_object'.\",\"type\":\"invalid_request_error\"}}");
+                return;
+            }
+            if (requireJsonWordInJsonMode && isJsonObjectMode && !containsJsonWordInSystemOrUser(messages)) {
+                jsonMode400Count.incrementAndGet();
+                sendErrorResponse(exchange, 400,
+                        "{\"error\":{\"message\":\"Prompt must contain the word 'json' in some form, to use 'response_format' of type 'json_object'.\",\"type\":\"invalid_request_error\"}}");
+                return;
+            }
 
             String assistantContent;
             Queue<String> queue = scriptedByOperation.get(operation);
@@ -425,6 +471,36 @@ final class Stage3AMockCloudServer implements AutoCloseable {
             }
         }
         return MAPPER.createObjectNode();
+    }
+
+    /**
+     * 检查请求的 {@code system} 或 {@code user} 消息中是否包含字面量 {@code json}（不区分大小写）。
+     *
+     * @param messages OpenAI 请求的 {@code messages} 数组
+     * @return 包含返回 {@code true}，否则返回 {@code false}
+     */
+    static boolean containsJsonWordInSystemOrUser(JsonNode messages) {
+        if (messages == null || !messages.isArray()) {
+            return false;
+        }
+        for (JsonNode msg : messages) {
+            String role = msg.path("role").asText("");
+            if ("system".equals(role) || "user".equals(role)) {
+                if (msg.path("content").asText("").toLowerCase(java.util.Locale.ROOT).contains("json")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void sendErrorResponse(HttpExchange exchange, int status, String errorBody) throws IOException {
+        byte[] bytes = errorBody.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, bytes.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(bytes);
+        }
     }
 
     private static void sendJsonResponse(HttpExchange exchange, String assistantContent) throws IOException {
