@@ -102,11 +102,26 @@ class AlphaStage3A1ClassificationBoundaryTest {
     void retriesMalformedClassificationAndNeverMarksUncheckedInputOrganized(@TempDir Path tempDir) throws Exception {
         try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
              Stage3AMockCloudServer cloud = new Stage3AMockCloudServer()) {
-            // 首次归类返回非法 fact_spans（起止倒置且越界），随后走默认合法归类恢复。
-            cloud.enqueueRawResponse("score_batch",
-                    "{\"items\":[{\"id\":\"bad\",\"score\":80,\"validMinutes\":10,"
-                            + "\"classification\":\"MIXED\",\"fact_spans\":[[999,1]]}]}");
-            cloud.setClassification("周五团建去哪？", "QUESTION", List.of());
+            // 首次归类沿用阶段二正式 scores 协议外层，但故意返回越界倒置的 fact_spans，随后恢复合法归类。
+            java.util.concurrent.atomic.AtomicBoolean injectedBadSpans = new java.util.concurrent.atomic.AtomicBoolean(false);
+            cloud.setHandler("score_batch", payload -> {
+                JsonNode candidates = payload.path("input").has("candidates")
+                        ? payload.path("input").path("candidates")
+                        : payload.path("input").path("targets");
+                String evId = candidates.isArray() && !candidates.isEmpty()
+                        ? candidates.get(0).path("eventId").asText(candidates.get(0).path("id").asText("bad"))
+                        : "bad";
+                if (injectedBadSpans.compareAndSet(false, true)) {
+                    return "{\"scores\":[{\"eventId\":\"" + evId + "\",\"id\":\"" + evId + "\","
+                            + "\"baseImportance\":80,\"baseUrgency\":80,\"importanceRatePerMin\":0.0,"
+                            + "\"urgencyRatePerMin\":0.0,\"validMinutes\":10,\"rationale\":\"bad-spans\","
+                            + "\"classification\":\"MIXED\",\"fact_spans\":[[999,1]]}]}";
+                }
+                return "{\"scores\":[{\"eventId\":\"" + evId + "\",\"id\":\"" + evId + "\","
+                        + "\"baseImportance\":85,\"baseUrgency\":85,\"importanceRatePerMin\":0.0,"
+                        + "\"urgencyRatePerMin\":0.0,\"validMinutes\":10,\"rationale\":\"repaired\","
+                        + "\"classification\":\"QUESTION\"}]}";
+            });
 
             Path modelCfg = writeCloudModelConfig(tempDir, cloud.url());
             Path cfg = writeConfig(tempDir.resolve("alpha.properties"),

@@ -51,10 +51,18 @@ class AlphaStage3A5ReplyAndConcurrentChangeTest {
 
                 // 模型尝试额外夹带一个不存在的伪造引用，验证出口仅保留经核验的真实一手原文 ref。
                 String bogusId = "a".repeat(64);
-                cloud.setHandler("execute", payload ->
-                        "{\"action\":\"reply\",\"reply\":\"周六凌晨两点发版\",\"content\":\"周六凌晨两点发版\","
-                                + "\"source_refs\":[{\"record_id\":\"" + factRec + "\",\"revision\":1},"
-                                + "{\"record_id\":\"" + bogusId + "\",\"revision\":1}]}");
+                cloud.setHandler("execute", payload -> {
+                    JsonNode target = payload.path("input").has("target")
+                            ? payload.path("input").path("target")
+                            : payload.path("input").path("focus");
+                    String eventId = target.has("eventId")
+                            ? target.path("eventId").asText()
+                            : target.path("id").asText("");
+                    return "{\"eventId\":\"" + eventId + "\",\"kind\":\"notify\",\"index\":0,"
+                            + "\"value\":\"周六凌晨两点发版\",\"checkpoint\":\"notified\","
+                            + "\"source_refs\":[{\"record_id\":\"" + factRec + "\",\"revision\":1},"
+                            + "{\"record_id\":\"" + bogusId + "\",\"revision\":1}]}";
+                });
 
                 String qEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         receiveNode("group", ALLOWED_GROUP_ID, "100002", "m-a5-q",
@@ -115,7 +123,14 @@ class AlphaStage3A5ReplyAndConcurrentChangeTest {
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
-                    return "{\"action\":\"reply\",\"reply\":\"临时口令是 RED-999\",\"content\":\"临时口令是 RED-999\","
+                    JsonNode target = payload.path("input").has("target")
+                            ? payload.path("input").path("target")
+                            : payload.path("input").path("focus");
+                    String eventId = target.has("eventId")
+                            ? target.path("eventId").asText()
+                            : target.path("id").asText("");
+                    return "{\"eventId\":\"" + eventId + "\",\"kind\":\"notify\",\"index\":0,"
+                            + "\"value\":\"临时口令是 RED-999\",\"checkpoint\":\"notified\","
                             + "\"source_refs\":[{\"record_id\":\"" + factRec + "\",\"revision\":1}]}";
                 });
 
