@@ -105,7 +105,7 @@ interface WikiBoundary {
 | `wiki_audience` | `scope_key` PK，`character_id/stream_id/conversation_id`，`fact_watermark`，`revision`，`active_generation`，`worker_state`，`first_seen_at` | 受众与活动指针 |
 | `wiki_change` | `scope_key`，`seq`，`event_key`，`kind`（SOURCE/INVALIDATION），`record_id`，`record_rev`，`target_id`，`target_rev`，`codepoints`，`correlation`，`arrived_at`，`consumed_gen` | 事实变更日志（B1） |
 | `alpha_inbound` | `global_seq` INTEGER PK AUTOINCREMENT，`event_key` UNIQUE，`received_at` | **由 `AlphaLedger` 首次接受入站时写入**（消息与控制命令都写），不等到 `register()`；入站顺序的唯一权威 |
-| `wiki_classification` | `event_key` PK，`scope_key`，`spans_json`，`record_id`，`record_rev`，`kind`，`target_id`，`target_rev`，`status`（PENDING/CONFIRMED），`classified_at` | 归类结果暂存；提交器按入站顺序把 CONFIRMED 连续段升为 `wiki_change` 并分配受众序号 |
+| `alpha_classification` | `event_id` PK，`classification`（FACT / MIXED / QUESTION / **TASK**），`fact_spans` | **3A 与 3B 共用的唯一标签源**（2026-12-11 与 Sol 约定）：先到者写、行不可变、insert-if-absent；`event_id` = `AlphaEvent.key(messageId)` |
 | `wiki_queue` | `scope_key`，`oldest_arrived_at`，`pending_count` | 待办与最老等待（B2） |
 | `wiki_generation` | `generation_id` PK，`scope_key`，`base_generation`，`revision`，`fact_watermark`，`state`（BUILDING/STAGED/VERIFIED/ACTIVE/ABANDONED），`manifest_sha256`，`created_at` | 代状态机 |
 | `wiki_retry` | `scope_key`，`generation_id`，`backoff_until`，`reason` | 失败退避（B2 末） |
@@ -157,7 +157,7 @@ IDLE ──(有积压 且 空闲边界满足)──▶ BUILDING ──(暂存完
 
 **采用"归类暂存 + 按入站连续提交"（Sol 建议的主路径）：**
 
-1. `register()` 只写 `wiki_classification`（`PENDING`），不分配受众序号。
+1. `register()` 只写 `alpha_classification`（与 3A 共用的唯一标签源，行不可变），不分配受众序号；未确认的事件即"尚无标签行"。
 2. **提交器**（每受众一个，单线程）按 `alpha_inbound.global_seq` 顺序扫描该受众的入站事件：
    - 队首事件已 `CONFIRMED` → 升为 `wiki_change`，分配下一个受众 `seq`，继续；
    - 队首事件仍 `PENDING`（尚未归类完成）→ **停住**（head-of-line），后面的 `f2` 不得越过。
@@ -169,9 +169,15 @@ IDLE ──(有积压 且 空闲边界满足)──▶ BUILDING ──(暂存完
 
 **完整性判据**：只有"问句之前的入站事件全部已提交（无 PENDING、无缺行）"时，才允许对该问作完整性判断；否则是"部分视图"。
 
+**协议版本（2026-12-11 Astra 兼容决定）**：生产配置新增 `scoreProtocolVersion`（2 或 3，省略按 2；阶段三发行配置与 3A/3B 测试写 3）。
+- v2：评分行没有 `classification` 也合法，按原路径执行，不臆造分类；
+- v3：普通 message 必须给出 `FACT / QUESTION / MIXED / TASK`，缺失或非法走既有有界评分修复；
+- 受信类型（task / background / reminder / checklist / nudge）沿用原语义；不得因缺字段或含问号把普通消息判成任务；
+- 升级时旧已提交动作不重做；未分类的旧材料在核清前以 `undetermined` 呈现，不计入完整命中。
+
 补充规则（2026-12-11 Sol 第三轮确认）：
 - 扫描时**连"还没有归类行"的更早入站事件也算未确定**：提交器不能因为没有行就跳过，必须等它归类（或显式判为 IGNORED）才解除阻塞。
-- 纯 `QUESTION` 归类成功 → 解除 head-of-line 阻塞、**不产生**事实变更、不推进 `fact_watermark`。
+- 纯 `QUESTION` 或纯 `TASK` 归类成功 → 解除 head-of-line 阻塞、**不产生**事实变更、不推进 `fact_watermark`；`TASK` 的 `fact_spans` 必须为空，由前台按原事件键执行一次。
 - 水位内的 `MIXED` 必须**本条事实已提交**后才允许回答；未提交则该问带 `undetermined`，不判完整命中。
 - 3A 消费 `undetermined`：存在未确定变更时，交付不得宣称完整。
 
