@@ -236,14 +236,16 @@ final class AlphaDreaming {
     Job job = current;
     if (job != null && !job.stale) {
       job.stale = true;
+      // 主动关闭后台请求的连接，前台不必等待其 HTTP 响应。
+      if (job.future != null) job.future.cancel(true);
       workerState.put(job.frozen.scopeKey(), "WAITING");
     }
   }
 
-  /** 是否仍有真实 HTTP 模型调用在途；前台须等其返回后才能占用同一槽。 */
+  /** 是否仍有未撤销的真实模型调用；已取消的迟到结果不再占用前台槽。 */
   boolean wireBusy() {
     Job job = current;
-    return job != null && job.future != null && !job.future.isDone();
+    return job != null && !job.stale && job.future != null && !job.future.isDone();
   }
 
   /** 由会话线程推进提交器、后台任务与空闲调度。 */
@@ -804,6 +806,12 @@ final class AlphaDreaming {
       throws SQLException, InterruptedException {
     var existing = receipt(job.frozen.scopeKey(), job.frozen.generationId(), page.name());
     if (existing != null) return existing;
+    return postCandidate(job, page, refs);
+  }
+
+  /** 以稳定事件键提交候选；仅在本代内容、依赖与键完全相同时重试同一请求。 */
+  private AlphaEvidence.Ref postCandidate(Job job, Rendered page, List<AlphaEvidence.Ref> refs)
+      throws SQLException, InterruptedException {
     String eventId = "wiki:" + job.frozen.scopeKey() + ":" + job.frozen.generationId() + ":" + page.name();
     var body = Json.obj("context", context(job.frozen), "source_instance", config.source(),
         "event_id", eventId, "kind", "summary", "author", "MASTER", "topic", page.name(),
@@ -1516,12 +1524,6 @@ final class AlphaDreaming {
         abandon(scope, generation, "PAGE_CORRUPT", name);
         return;
       }
-      var ref = meta.path("ref").isObject() ? ref(meta.path("ref")) : receipt(scope, generation, name);
-      if (ref == null) ref = lookupCandidate(scope, generation, name);
-      if (ref == null) {
-        abandon(scope, generation, "RECEIPT_MISSING", name);
-        return;
-      }
       var sourceRefs = new ArrayList<AlphaEvidence.Ref>();
       for (var raw : meta.path("source_refs")) {
         var source = ref(raw);
@@ -1531,7 +1533,53 @@ final class AlphaDreaming {
       String kind = meta.path("kind").asText(name.startsWith("_index") ? "index" : "topic");
       String description = page.path("description").asText("");
       rendered.put(name, new Rendered(name, kind, markdown, List.copyOf(sourceRefs), page, description));
-      receipts.put(name, ref);
+      var known = meta.path("ref").isObject() ? ref(meta.path("ref")) : receipt(scope, generation, name);
+      if (known != null) receipts.put(name, known);
+    }
+    // 子页先于目录恢复；已完整落盘的根页若 Memory 查无原文，按同键同内容重投一次。
+    var order = new ArrayList<>(rendered.values());
+    order.sort(Comparator.comparing((Rendered page) -> page.name().equals("_index"))
+        .thenComparing(Rendered::name));
+    int issued = 0;
+    for (var page : order) {
+      var ref = receipts.get(page.name());
+      boolean reissue = ref == null;
+      if (ref != null) {
+        var state = pageState(frozen, ref, page.markdown());
+        if (state == PageState.MISSING) {
+          reissue = true;
+        } else if (state != PageState.ONLINE) {
+          abandon(scope, generation, state == PageState.MISMATCH
+              ? "READBACK_CONTENT" : "READBACK_FAILED", page.name());
+          return;
+        }
+      } else {
+        ref = lookupCandidate(scope, generation, page.name());
+        if (ref != null) {
+          var state = pageState(frozen, ref, page.markdown());
+          if (state == PageState.ONLINE) {
+            receipts.put(page.name(), ref);
+            reissue = false;
+          } else if (state != PageState.MISSING) {
+            abandon(scope, generation, state == PageState.MISMATCH
+                ? "READBACK_CONTENT" : "READBACK_FAILED", page.name());
+            return;
+          }
+        }
+      }
+      if (!reissue) continue;
+      try {
+        ref = postCandidate(job, page, page.sourceRefs());
+        issued++;
+      } catch (BuildFailure failure) {
+        abandon(scope, generation, failure.reason, failure.detail);
+        return;
+      }
+      if (pageState(frozen, ref, page.markdown()) != PageState.ONLINE) {
+        abandon(scope, generation, "READBACK_MISSING", page.name());
+        return;
+      }
+      receipts.put(page.name(), ref);
     }
     try {
       readback(job, rendered, receipts);
@@ -1555,6 +1603,45 @@ final class AlphaDreaming {
       return;
     }
     activate(job, "PUBLISHED");
+    if (!"ACTIVE".equals(generationState(generation))) return;
+    String rootKey = "wiki:" + scope + ":" + generation + ":_index";
+    var detail = Json.obj("resume", true, "root_event_id", rootKey,
+        "candidate_requests", issued);
+    ledger.update("UPDATE wiki_generation SET detail=? WHERE generation_id=?",
+        Json.str(detail), generation);
+    System.err.println(Json.str(Json.obj("level", "INFO", "code", "WIKI_RESUME",
+        "generation_id", generation, "root_event_id", rootKey, "candidate_requests", issued)));
+  }
+
+  /** 恢复回读的三种结果：可直接使用、查无原文、内容/权限不符。 */
+  private enum PageState { ONLINE, MISSING, MISMATCH, UNKNOWN }
+
+  /** 以明确修订检查一页是否仍以原字节在线；查无原文与内容不符必须区分。 */
+  private PageState pageState(Frozen frozen, AlphaEvidence.Ref ref, String markdown)
+      throws SQLException, InterruptedException {
+    var body = Json.obj("context", context(frozen), "targets", List.of(ref.json()),
+        "kind", "HISTORY", "use", "CITE", "as_of_valid", frozen.occurredAt().toString(),
+        "start", 0, "length", 16_384);
+    var response = memory.read(body);
+    if (response.status() != 200) return PageState.UNKNOWN;
+    JsonNode item = null;
+    for (var row : response.body().path("items")) {
+      if (ref.equals(ref(row.path("ref")))) item = row;
+    }
+    if (item == null || item.path("status").asText().equals("NOT_FOUND")) return PageState.MISSING;
+    if (!item.path("status").asText().equals("ONLINE")) return PageState.MISMATCH;
+    return item.path("text").asText("").equals(markdown) ? PageState.ONLINE : PageState.MISMATCH;
+  }
+
+  /** 读取代状态，用于恢复后决定是否记录成功统计。 */
+  private String generationState(String generation) throws SQLException {
+    try (var statement = ledger.connection().prepareStatement(
+        "SELECT state FROM wiki_generation WHERE generation_id=?")) {
+      statement.setString(1, generation);
+      try (var rows = statement.executeQuery()) {
+        return rows.next() ? rows.getString(1) : "";
+      }
+    }
   }
 
   /** 按原 source_instance/event_id 找回候选回执并落盘。 */
