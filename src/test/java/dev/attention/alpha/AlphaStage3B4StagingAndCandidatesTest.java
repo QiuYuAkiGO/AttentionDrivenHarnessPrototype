@@ -38,7 +38,7 @@ class AlphaStage3B4StagingAndCandidatesTest {
              Stage3BMockCloudServer cloud = new Stage3BMockCloudServer()) {
             Path modelCfg = writeCloudModelConfig(tempDir, cloud.url());
             Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
-                    stage2Config("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
+                    stage3BConfig("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
 
@@ -134,7 +134,7 @@ class AlphaStage3B4StagingAndCandidatesTest {
             Files.createDirectories(s1Dir);
             Path modelCfg = writeCloudModelConfig(s1Dir, cloud.url());
             Path cfg = writeConfig(s1Dir.resolve("alpha.properties"),
-                    stage2Config("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
+                    stage3BConfig("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, s1Dir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
                 sendFactBatch(harness, "group", ALLOWED_GROUP_ID, "100001", "b4-loss", 32, 0);
@@ -157,7 +157,7 @@ class AlphaStage3B4StagingAndCandidatesTest {
             Files.createDirectories(s2Dir);
             Path modelCfg = writeCloudModelConfig(s2Dir, cloud.url());
             Path cfg = writeConfig(s2Dir.resolve("alpha.properties"),
-                    stage2Config("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
+                    stage3BConfig("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, s2Dir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
                 sendFactBatch(harness, "group", ALLOWED_GROUP_ID, "100001", "b4-409", 32, 0);

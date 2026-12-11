@@ -21,6 +21,23 @@ final class Stage3BTestSupport {
     }
 
     /**
+     * 构造包含阶段二授权凭据与 {@code scoreProtocolVersion=3} 的阶段 3B 配置映射。
+     *
+     * @param dataDir       本地数据目录
+     * @param memoryBaseUrl 回环 Memory v2 根地址
+     * @param provider      模型提供方
+     * @param modelConfig   云模型配置文件路径
+     * @return 有序配置键值表
+     */
+    static java.util.Map<String, String> stage3BConfig(
+            String dataDir, String memoryBaseUrl, String provider, String modelConfig) {
+        java.util.Map<String, String> props = new java.util.LinkedHashMap<>(
+                Stage2TestSupport.stage2Config(dataDir, memoryBaseUrl, provider, modelConfig));
+        props.put("scoreProtocolVersion", "3");
+        return props;
+    }
+
+    /**
      * 构造本地受信适配器的只读 {@code op="wiki_status"} JSONL 请求。
      *
      * @param chatType 会话类型（{@code group} 或 {@code private}）

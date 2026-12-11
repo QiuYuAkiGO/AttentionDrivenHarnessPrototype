@@ -34,7 +34,7 @@ class AlphaStage3B2SchedulingAndRotationTest {
              Stage3BMockCloudServer cloud = new Stage3BMockCloudServer()) {
             Path modelCfg = writeCloudModelConfig(tempDir, cloud.url());
             Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
-                    stage2Config("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
+                    stage3BConfig("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
 
@@ -87,7 +87,7 @@ class AlphaStage3B2SchedulingAndRotationTest {
              Stage3BMockCloudServer cloud = new Stage3BMockCloudServer()) {
             Path modelCfg = writeCloudModelConfig(tempDir, cloud.url());
             Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
-                    stage2Config("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
+                    stage3BConfig("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
 
