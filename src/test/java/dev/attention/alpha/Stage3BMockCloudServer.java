@@ -61,6 +61,7 @@ final class Stage3BMockCloudServer implements AutoCloseable {
     private volatile String heldOperation;
     private volatile CountDownLatch heldEnteredLatch;
     private volatile CountDownLatch heldReleaseLatch;
+    private volatile long heldTimeoutSeconds = 60L;
     private final AtomicInteger heldCount = new AtomicInteger(0);
 
     /**
@@ -99,9 +100,23 @@ final class Stage3BMockCloudServer implements AutoCloseable {
      * @param releaseLatch 释放该调用的门栓
      */
     void holdFirstOperation(String operation, CountDownLatch enteredLatch, CountDownLatch releaseLatch) {
+        holdFirstOperation(operation, enteredLatch, releaseLatch, 60L);
+    }
+
+    /**
+     * 配置门栓以阻塞首次命中指定 {@code operation} 的模型调用并指定最长挂起秒数（用于严格抢占取消验证）。
+     *
+     * @param operation      目标操作名
+     * @param enteredLatch   进入该调用时触发的门栓
+     * @param releaseLatch   释放该调用的门栓
+     * @param timeoutSeconds 未显式放行时的最长挂起秒数（应远大于前台断言窗口）
+     */
+    void holdFirstOperation(
+            String operation, CountDownLatch enteredLatch, CountDownLatch releaseLatch, long timeoutSeconds) {
         this.heldOperation = operation;
         this.heldEnteredLatch = enteredLatch;
         this.heldReleaseLatch = releaseLatch;
+        this.heldTimeoutSeconds = timeoutSeconds;
         this.heldCount.set(0);
     }
 
@@ -132,7 +147,7 @@ final class Stage3BMockCloudServer implements AutoCloseable {
                 if (heldEnteredLatch != null) {
                     heldEnteredLatch.countDown();
                 }
-                heldReleaseLatch.await(12, TimeUnit.SECONDS);
+                heldReleaseLatch.await(heldTimeoutSeconds, TimeUnit.SECONDS);
             }
 
             String assistantContent;
