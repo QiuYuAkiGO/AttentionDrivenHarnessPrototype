@@ -138,6 +138,12 @@ final class AlphaLedger implements AutoCloseable {
 
   /** 在一次 SQLite 写入中保存原始回复关系、首收时间与冻结的 HTTP 请求。 */
   void insert(String key, AlphaEvent event, ObjectNode command, ObjectNode attention) throws SQLException {
+    insert(key, event, command, attention, () -> {});
+  }
+
+  /** 与首接受同事务登记受众入站行，消除账本已落盘而队列缺行的崩溃窗口。 */
+  void insert(String key, AlphaEvent event, ObjectNode command, ObjectNode attention, Writes registration)
+      throws SQLException {
     transaction(() -> {
       update("""
         INSERT INTO events (event_id,chat_type,chat_id,reply_id,first_received_at,path,request)
@@ -146,11 +152,17 @@ final class AlphaLedger implements AutoCloseable {
         event.received().toString(), INGEST, Json.str(command));
       update("INSERT INTO foreground(event_id, attention) VALUES (?,?)", key, Json.str(attention));
       recordInbound(key, event.received());
+      registration.run();
     });
   }
 
   /** 在同一写入中冻结控制命令及其本地受理状态。 */
   void insert(AlphaControl control) throws SQLException {
+    insert(control, () -> {});
+  }
+
+  /** 与首接受同事务登记控制命令影响的受众入站行。 */
+  void insert(AlphaControl control, Writes registration) throws SQLException {
     var event = control.event();
     String state = control.refusal() == null ? "PENDING" : "REFUSED";
     var details = control.refusal() == null ? Json.obj() : Json.obj("code", control.refusal());
@@ -162,6 +174,7 @@ final class AlphaLedger implements AutoCloseable {
           control.path(), Json.str(control.request()), state, Json.str(details));
       update("INSERT INTO control_identity VALUES (?,?)", control.key(), event.occurred().toString());
       recordInbound(control.key(), event.received());
+      registration.run();
     });
   }
 
@@ -236,8 +249,16 @@ final class AlphaLedger implements AutoCloseable {
 
   /** 原子保存最终状态和相应回执或拒绝详情。 */
   void complete(String key, String state, ObjectNode details) throws SQLException {
-    // DURABLE 同时是后续阶段的就绪标记，须与回执一起落账。
-    update("UPDATE events SET state=?, details=? WHERE event_id=?", state, Json.str(details), key);
+    complete(key, state, details, () -> {});
+  }
+
+  /** 与 DURABLE 回执同事务登记受众事实，避免已持久却无登记。 */
+  void complete(String key, String state, ObjectNode details, Writes registration) throws SQLException {
+    transaction(() -> {
+      // DURABLE 同时是后续阶段的就绪标记，须与回执一起落账。
+      update("UPDATE events SET state=?, details=? WHERE event_id=?", state, Json.str(details), key);
+      registration.run();
+    });
   }
 
   /** 启动校验通过后重置待写项的退避时间，使其可立即参加对账。 */

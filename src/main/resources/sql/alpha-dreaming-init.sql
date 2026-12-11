@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS wiki_inbound(
   target_id TEXT,
   target_rev INTEGER,
   arrived_at INTEGER NOT NULL,
+  codepoints INTEGER,
   ready INTEGER NOT NULL DEFAULT 0,
   consumed INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(scope_key, event_key)
