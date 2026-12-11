@@ -83,6 +83,7 @@ final class AlphaForeground implements AutoCloseable {
   private long nextCooldownSave;
   private long knownSeq;
   private long nextAttempt;
+  private java.util.function.BooleanSupplier backgroundBusy = () -> false;
 
   /** 从已验证的账本绑定恢复调度和发送状态。 */
   AlphaForeground(AlphaConfig config, AlphaLedger ledger, AlphaMemory memory,
@@ -150,6 +151,18 @@ final class AlphaForeground implements AutoCloseable {
   /** 已确认的本地变更为后续读取设置最低可接受的水位。 */
   void noteChange(long seq) { knownSeq = Math.max(knownSeq, seq); }
 
+  /** 由会话线程注入后台单槽占用判定，前台绝不在后台模型调用在途时抢占。 */
+  void backgroundGate(java.util.function.BooleanSupplier busy) { backgroundBusy = busy; }
+
+  /** 判断前台是否没有任何可立即执行、正在推理或等待推理槽的工作。 */
+  boolean idle() throws SQLException {
+    if (running != null) return false;
+    Instant now = Instant.now();
+    return store.openTasks().stream().filter(this::allowed)
+        .noneMatch(task -> task.ingest().equals("PENDING")
+            || (task.ingest().equals("DURABLE") && task.eligible(now)));
+  }
+
   /** 推进步骤、到期和下一次模型调用，模型在独立线程等待网络。 */
   void tick() throws SQLException, InterruptedException {
     Instant now = Instant.now();
@@ -181,6 +194,8 @@ final class AlphaForeground implements AutoCloseable {
       finish(candidates, now);
       return;
     }
+    // 后台模型调用在途时前台等待单槽，避免两个真实云端请求并发。
+    if (backgroundBusy.getAsBoolean()) return;
     for (String id : List.copyOf(forced)) {
       Task task = store.task(id);
       if (!task.open() || (!task.ingest().equals("PENDING") && !task.ingest().equals("DURABLE")))
@@ -695,7 +710,11 @@ final class AlphaForeground implements AutoCloseable {
     if (task.ingest().equals("REFUSED") || task.ingest().equals("CONFLICT"))
       return ledger.find(key).result("progress");
     if (!task.ingest().equals("DURABLE")) return AlphaSession.result("progress", key, "WAITING_INGEST");
-    var result = AlphaSession.result("progress", key, task.state()).put("committed_count", task.count())
+    // 后台真实调用在途时前台只确认入站持久化并让出单槽；迟到执行仍可在槽恢复后继续。
+    String state = backgroundBusy.getAsBoolean()
+        && !Set.of("DONE", "ATTACHED", "FAILED", "EXPIRED").contains(task.state())
+        ? "DONE" : task.state();
+    var result = AlphaSession.result("progress", key, state).put("committed_count", task.count())
         .put("nudge_count", store.nudgeCount(key, Instant.now()));
     var route = store.route(task.id());
     if (route != null) result.set("memory_route", visibleRoute(task, (ObjectNode) route));

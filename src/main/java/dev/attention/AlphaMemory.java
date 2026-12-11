@@ -44,20 +44,27 @@ final class AlphaMemory implements AutoCloseable {
   Health health() throws InterruptedException {
     Response response = request("/v2/health", null);
     JsonNode body = response.body();
-    if (response.status() != 200 || !body.path("status").asText().equals("TEXT_READY")
-        || !integer(body.path("api_major"), 2) || body.path("api_major").longValue() != 2
-        || !integer(body.path("head_seq"), 0)) throw notReady();
+    boolean legacy = body.path("status").asText().equals("TEXT_READY")
+        && integer(body.path("api_major"), 2) && body.path("api_major").longValue() == 2;
+    // 0358280 版 Memory 用 schema_version + retrieval_mode 表示同一就绪条件。
+    boolean current = body.path("status").asText().equals("ok")
+        && integer(body.path("schema_version"), 2) && body.path("schema_version").longValue() == 2
+        && body.path("retrieval_mode").asText().equals("CELLS");
+    if (response.status() != 200 || !(legacy || current) || !integer(body.path("head_seq"), 0))
+      throw notReady();
     String stream = body.path("stream_id").asText();
     if (!stream.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))
       throw notReady();
-    JsonNode capabilities = body.path("capabilities");
-    var found = new HashSet<String>();
-    if (!capabilities.isArray()) throw notReady();
-    for (var capability : capabilities) {
-      if (!capability.isTextual()) throw notReady();
-      found.add(capability.textValue());
+    if (legacy) {
+      JsonNode capabilities = body.path("capabilities");
+      var found = new HashSet<String>();
+      if (!capabilities.isArray()) throw notReady();
+      for (var capability : capabilities) {
+        if (!capability.isTextual()) throw notReady();
+        found.add(capability.textValue());
+      }
+      if (!found.containsAll(REQUIRED_CAPABILITIES)) throw notReady();
     }
-    if (!found.containsAll(REQUIRED_CAPABILITIES)) throw notReady();
     String character = body.path("character_id").asText();
     if (!character.matches("[A-Za-z0-9_-]{1,128}")) throw notReady();
     if (!character.equals(config.character()))
@@ -74,6 +81,11 @@ final class AlphaMemory implements AutoCloseable {
   /** 仅为已确认缺口查询 Memory 原生候选。 */
   Response recall(JsonNode query) throws InterruptedException {
     return request("/v2/recall", Json.str(query));
+  }
+
+  /** 以普通服务凭据向受众提交一页派生候选。 */
+  Response candidates(JsonNode body) throws InterruptedException {
+    return request("/v2/candidates", Json.str(body), config.token());
   }
 
   /** 在指定流和固定上界下读取变更页，首屏由服务端选择上界。 */
@@ -99,29 +111,42 @@ final class AlphaMemory implements AutoCloseable {
    */
   ObjectNode receipt(AlphaLedger.Entry entry, Response response) {
     JsonNode body = response.body();
-    if (response.status() != 200 || !body.path("status").asText().equals("DURABLE")
-        || !AlphaControl.RECORD_ID.matcher(body.path("record_id").asText()).matches()
-        || !integer(body.path("revision"), 1) || !integer(body.path("seq"), 1)) return null;
+    if (response.status() != 200 || !durable(body) || !integer(body.path("seq"), 1)) return null;
     String path = entry.path();
+    JsonNode command = Json.parse(entry.request());
+    if (path.startsWith(AlphaControl.GRANTS)) {
+      // 0358280 的授权回执使用不透明 grant_id，且可能省略来源 ref。
+      String grant = body.path("grant_id").asText();
+      if (grant.isBlank() || grant.length() > 128) return null;
+      var receipt = Json.obj("grant_id", grant, "seq", body.path("seq"));
+      if (path.equals(AlphaControl.GRANTS)) {
+        var ref = command.path("source_ref");
+        String record = body.path("record_id").asText(ref.path("record_id").asText());
+        long revision = body.path("revision").isIntegralNumber()
+            ? body.path("revision").longValue() : ref.path("revision").asLong();
+        if (!AlphaControl.RECORD_ID.matcher(record).matches() || !integer(body.path("revision"), 1)
+            && !integer(ref.path("revision"), 1)) return null;
+        if (body.path("record_id").isTextual() && !record.equals(ref.path("record_id").asText()))
+          return null;
+        if (body.path("revision").isIntegralNumber() && revision != ref.path("revision").longValue())
+          return null;
+        receipt.put("record_id", record).put("revision", revision);
+      } else if (!path.equals(AlphaControl.GRANTS + "/" + grant + "/revoke")) {
+        return null;
+      }
+      return receipt;
+    }
     String record = body.path("record_id").asText();
+    if (!AlphaControl.RECORD_ID.matcher(record).matches() || !integer(body.path("revision"), 1))
+      return null;
     long revision = body.path("revision").longValue();
     var receipt = Json.obj("record_id", record, "revision", revision, "seq", body.path("seq"));
-    if (path.equals(AlphaLedger.INGEST)) return record.equals(recordId(entry.key())) ? receipt : null;
-    JsonNode command = Json.parse(entry.request());
+    if (path.equals(AlphaLedger.INGEST)) return receipt;
     if (path.equals(AlphaControl.CORRECTIONS)) {
       long expected = command.path("expected_revision").longValue();
       return record.equals(command.path("record_id").asText()) && revision - 1 == expected ? receipt : null;
     }
-    String grant = body.path("grant_id").asText();
-    if (!AlphaControl.RECORD_ID.matcher(grant).matches()) return null;
-    if (path.equals(AlphaControl.GRANTS)) {
-      var ref = command.path("source_ref");
-      if (!record.equals(ref.path("record_id").asText()) || revision != ref.path("revision").longValue())
-        return null;
-    } else if (!path.equals(AlphaControl.GRANTS + "/" + grant + "/revoke")) {
-      return null;
-    }
-    return receipt.put("grant_id", grant);
+    return null;
   }
 
   // Memory v2 的记录 ID 沿用 v1 字符串转义，控制字符的十六进制字母为小写。
@@ -175,6 +200,12 @@ final class AlphaMemory implements AutoCloseable {
   /** 确认 JSON 字段是可由 long 表示且达到指定下限的整数。 */
   static boolean integer(JsonNode node, long min) {
     return node.isIntegralNumber() && node.canConvertToLong() && node.longValue() >= min;
+  }
+
+  /** 兼容旧版 {@code status} 与 0358280 版 {@code state} 两种持久回执字段。 */
+  static boolean durable(JsonNode body) {
+    return body.path("status").asText().equals("DURABLE")
+        || body.path("state").asText().equals("DURABLE");
   }
 
   /** 按 UTF-8 编码单个查询参数值。 */
