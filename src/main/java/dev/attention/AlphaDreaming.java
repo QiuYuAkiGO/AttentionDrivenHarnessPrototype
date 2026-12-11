@@ -238,6 +238,9 @@ final class AlphaDreaming {
       job.stale = true;
       // 主动关闭后台请求的连接，前台不必等待其 HTTP 响应。
       if (job.future != null) job.future.cancel(true);
+      // 被抢占的构建不立即重排，给前台一个完整的单槽让出窗口。
+      retryAfterNanos.put(job.frozen.scopeKey(),
+          System.nanoTime() + Duration.ofSeconds(1).toNanos());
       workerState.put(job.frozen.scopeKey(), "WAITING");
     }
   }
@@ -421,7 +424,8 @@ final class AlphaDreaming {
     Job job = new Job(frozen, lease);
     current = job;
     workerState.put(scope, "BUILDING");
-    var live = liveRefs(scope, through);
+    var liveChanges = liveChanges(scope, through);
+    var live = new ArrayList<>(liveChanges.keySet());
     if (live.isEmpty()) {
       publishEmpty(job);
       return;
@@ -452,7 +456,7 @@ final class AlphaDreaming {
     job.liveRefs = List.copyOf(online);
     try {
       for (var ref : job.liveRefs) {
-        job.materials.put(ref, materialFor(frozen, ref, items.get(ref)));
+        job.materials.put(ref, materialFor(frozen, ref, liveChanges.get(ref), items.get(ref)));
       }
     } catch (BuildFailure failure) {
       fail(job, failure.reason, failure.detail);
@@ -1023,7 +1027,7 @@ final class AlphaDreaming {
   }
 
   /** 计算批次可引用的最新来源：同记录后到的修订或撤权覆盖先前来源。 */
-  private List<AlphaEvidence.Ref> liveRefs(String scope, long through) throws SQLException {
+  private Map<AlphaEvidence.Ref, Change> liveChanges(String scope, long through) throws SQLException {
     var latest = new LinkedHashMap<String, Change>();
     try (var statement = ledger.connection().prepareStatement("""
         SELECT * FROM wiki_change WHERE scope_key=? AND seq<=? ORDER BY seq
@@ -1037,12 +1041,12 @@ final class AlphaDreaming {
         }
       }
     }
-    var result = new ArrayList<AlphaEvidence.Ref>();
+    var result = new LinkedHashMap<AlphaEvidence.Ref, Change>();
     for (var change : latest.values()) {
       if (change.kind().equals("SOURCE"))
-        result.add(new AlphaEvidence.Ref(change.recordId(), change.recordRev()));
+        result.put(new AlphaEvidence.Ref(change.recordId(), change.recordRev()), change);
     }
-    return List.copyOf(result);
+    return result;
   }
 
   /** 按精确 ref 读取本批材料，只接受当前受众可 CITE 的 ONLINE 项。 */
@@ -1149,24 +1153,56 @@ final class AlphaDreaming {
     return input;
   }
 
-  /** 按归类读取材料：MIXED 用 fact_spans 的码点窗口直接取子串，其他类型读完整原文。 */
-  private String materialFor(Frozen frozen, AlphaEvidence.Ref ref, JsonNode item)
+  /** 按持久归类读取材料：MIXED 用原记录事实码点窗口取子串，其他类型读完整原文。 */
+  private String materialFor(Frozen frozen, AlphaEvidence.Ref ref, Change change, JsonNode item)
       throws SQLException, InterruptedException {
-    String eventKey = eventKey(frozen, ref);
-    String label = eventKey == null ? null : ledger.classification(eventKey);
-    if ("MIXED".equals(label)) {
-      var spans = spans(eventKey);
-      if (!spans.isEmpty()) {
-        var parts = new ArrayList<String>();
-        for (var span : spans) {
-          int length = span[1] - span[0];
-          if (length <= 0) continue;
-          parts.add(readWindow(frozen, ref, span[0], length));
-        }
-        if (!parts.isEmpty()) return String.join("\n", parts);
+    if (change == null) return fullText(frozen, ref, item);
+    var classified = classificationFor(change);
+    if (classified != null && "MIXED".equals(classified.label())) {
+      if (classified.spans().isEmpty())
+        throw new BuildFailure("MIXED_SPANS_MISSING", change.eventKey());
+      var parts = new ArrayList<String>();
+      for (var span : classified.spans()) {
+        int length = span[1] - span[0];
+        if (length <= 0) continue;
+        parts.add(readWindow(frozen, ref, span[0], length));
       }
+      if (parts.isEmpty()) throw new BuildFailure("MIXED_SPANS_MISSING", change.eventKey());
+      return String.join("\n", parts);
     }
     return fullText(frozen, ref, item);
+  }
+
+  /** 一条已持久归类及其 MIXED 区间。 */
+  private record Classified(String label, List<int[]> spans) {}
+
+  /** 解析当前记录修订的持久归类；跨会话授权时可回查同一记录的消息事件。 */
+  private Classified classificationFor(Change change) throws SQLException {
+    String label = ledger.classification(change.eventKey());
+    String eventKey = change.eventKey();
+    if (label == null) {
+      eventKey = classifiedEvent(change.recordId(), change.recordRev());
+      if (eventKey != null) label = ledger.classification(eventKey);
+    }
+    if (label == null) return null;
+    return new Classified(label, "MIXED".equals(label) && eventKey != null
+        ? spans(eventKey) : List.of());
+  }
+
+  /** 在账本消息中查找同一精确记录修订的稳定事件键。 */
+  private String classifiedEvent(String recordId, long revision) throws SQLException {
+    try (var statement = ledger.connection().createStatement();
+         var rows = statement.executeQuery("""
+             SELECT event_id,details FROM events WHERE event_id LIKE 'msg:%'
+             """)) {
+      while (rows.next()) {
+        JsonNode details = Json.parse(rows.getString(2));
+        if (recordId.equals(details.path("record_id").asText())
+            && revision == details.path("revision").asLong())
+          return rows.getString(1);
+      }
+    }
+    return null;
   }
 
   /** 读取完整原文；首窗恰好填满时继续按窗口读取，绝不把截断当完整材料。 */
