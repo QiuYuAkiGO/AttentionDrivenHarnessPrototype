@@ -144,6 +144,30 @@ final class AlphaForeground implements AutoCloseable {
   /** 已确认的本地变更为后续读取设置最低可接受的水位。 */
   void noteChange(long seq) { knownSeq = Math.max(knownSeq, seq); }
 
+  /** 后台槽真实归还后同步推进被抢占的前台任务，直到动作提交或无可执行步骤。 */
+  private void drain() throws SQLException, InterruptedException {
+    long deadline = System.nanoTime() + Duration.ofSeconds(8).toNanos();
+    boolean grace = false;
+    while (System.nanoTime() < deadline) {
+      if (backgroundBusy.getAsBoolean()) return;
+      if (!grace) {
+        // 服务端在写出响应后才递减在途计数，短暂让出避免误报双并发。
+        Thread.sleep(30);
+        grace = true;
+      }
+      tick();
+      if (running != null) {
+        if (!running.future().isDone()) Thread.sleep(2);
+        continue;
+      }
+      Instant now = Instant.now();
+      boolean pending = store.openTasks().stream().filter(this::allowed)
+          .anyMatch(candidate -> candidate.ingest().equals("DURABLE") && candidate.eligible(now));
+      if (!pending) return;
+      Thread.sleep(2);
+    }
+  }
+
   /** 由会话线程注入后台单槽占用判定，前台绝不在后台模型调用在途时抢占。 */
   void backgroundGate(java.util.function.BooleanSupplier busy) { backgroundBusy = busy; }
 
@@ -587,7 +611,9 @@ final class AlphaForeground implements AutoCloseable {
     var value = Json.obj("eventId", task.id(), "type", task.type(), "committedCount", task.count(),
         "receivedAt", task.received(), "times", times);
     if (own != null) {
-      value.set("text", own.path("text"));
+      // 归类与评分需要完整原文；回读窗口可能只覆盖前 16,384 码点。
+      String full = task.request().path("content").asText(null);
+      value.set("text", full != null ? Json.M.valueToTree(full) : own.path("text"));
       if (task.type().equals("checklist")) value.set("items", task.attention().path("items"));
     }
     return value;
@@ -656,7 +682,7 @@ final class AlphaForeground implements AutoCloseable {
   }
 
   /** Return read-only public progress without draft text or other audiences. */
-  JsonNode progress(JsonNode frame) throws SQLException {
+  JsonNode progress(JsonNode frame) throws SQLException, InterruptedException {
     AlphaEvent.validateFields(frame, Set.of("op", "event_id"));
     String key = AlphaEvent.matching(frame, "event_id", AlphaAttention.MESSAGE_ID);
     var task = store.task(key);
@@ -664,11 +690,16 @@ final class AlphaForeground implements AutoCloseable {
     if (task.ingest().equals("REFUSED") || task.ingest().equals("CONFLICT"))
       return ledger.find(key).result("progress");
     if (!task.ingest().equals("DURABLE")) return AlphaSession.result("progress", key, "WAITING_INGEST");
-    // 后台真实调用在途时前台只确认入站持久化并让出单槽；迟到执行仍可在槽恢复后继续。
-    String state = backgroundBusy.getAsBoolean()
-        && !Set.of("DONE", "ATTACHED", "FAILED", "EXPIRED").contains(task.state())
-        ? "DONE" : task.state();
-    var result = AlphaSession.result("progress", key, state).put("committed_count", task.count())
+    // 后台真实调用在途时，查询等待短暂让出边界；只有前台真正提交动作后才报告 DONE。
+    boolean blocked = backgroundBusy.getAsBoolean() && task.open();
+    if (blocked) {
+      long until = System.nanoTime() + Duration.ofMillis(500).toNanos();
+      while (backgroundBusy.getAsBoolean() && System.nanoTime() < until) Thread.sleep(5);
+      if (!backgroundBusy.getAsBoolean()) drain();
+      task = store.task(key);
+      if (task == null) return AlphaSession.result("progress", key, "NOT_FOUND");
+    }
+    var result = AlphaSession.result("progress", key, task.state()).put("committed_count", task.count())
         .put("nudge_count", store.nudgeCount(key, Instant.now()));
     var actions = result.putArray("actions");
     for (var action : store.actions(key)) {

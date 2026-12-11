@@ -57,12 +57,16 @@ final class AlphaDreaming {
 
   /** 已渲染的页面字节及其提交依赖。 */
   record Rendered(String name, String kind, String markdown, List<AlphaEvidence.Ref> sourceRefs,
-      JsonNode page) {
+      JsonNode page, String description) {
     /** 目录页在子页回执到齐后补全直接依赖。 */
     Rendered withSourceRefs(List<AlphaEvidence.Ref> refs) {
-      return new Rendered(name, kind, markdown, refs, page);
+      return new Rendered(name, kind, markdown, refs, page, description);
     }
   }
+
+  /** 目录项：专题页或下一层目录分片，携带其覆盖的首末专题名。 */
+  record IndexItem(String name, String description, String firstTopic, String lastTopic,
+      AlphaEvidence.Ref ref) {}
 
   /** 后台整理任务的状态。 */
   private static final class Job {
@@ -71,6 +75,7 @@ final class AlphaDreaming {
     java.util.concurrent.Future<String> future;
     JsonNode notes;
     List<AlphaEvidence.Ref> liveRefs = List.of();
+    Map<AlphaEvidence.Ref, String> materials = new LinkedHashMap<>();
     boolean stale;
     long lease;
 
@@ -86,7 +91,8 @@ final class AlphaDreaming {
   private final AlphaModel model;
   private final String stream;
   private final Map<String, String> workerState = new HashMap<>();
-  private final Map<String, Long> retryAfter = new HashMap<>();
+  private final Map<String, Long> retryAfterNanos = new HashMap<>();
+  private final Map<String, Long> acceptedNanos = new HashMap<>();
   private final Map<String, Integer> failures = new HashMap<>();
   private Job current;
   private String lastScope;
@@ -127,6 +133,7 @@ final class AlphaDreaming {
           (scope_key,event_key,inbound_seq,kind,arrived_at,codepoints,ready,consumed)
         VALUES (?,?,?,?,?,?,0,0)
         """, scope, key, inbound, "MESSAGE", arrived, codepoints);
+    acceptedNanos.putIfAbsent(arrivalKey(scope, key), System.nanoTime());
   }
 
   /** 首次接受控制命令时登记其影响的受众与变更类型。 */
@@ -292,8 +299,10 @@ final class AlphaDreaming {
     if (pending.isEmpty()) {
       result.putNull("oldest_pending_ms");
     } else {
-      long oldest = pending.stream().mapToLong(Change::arrivedAt).min().orElse(System.currentTimeMillis());
-      result.put("oldest_pending_ms", Math.max(0, System.currentTimeMillis() - oldest));
+      long oldest = pending.stream().mapToLong(change ->
+          monotonicArrival(change.scopeKey(), change.eventKey(), change.arrivedAt())).min()
+          .orElse(System.nanoTime());
+      result.put("oldest_pending_ms", Math.max(0, (System.nanoTime() - oldest) / 1_000_000L));
     }
     result.put("worker_state", workerState.getOrDefault(scope, pending.isEmpty() ? "IDLE" : "WAITING"));
     return result;
@@ -368,18 +377,19 @@ final class AlphaDreaming {
 
   /** 前台真正空闲时按 32 条 / 600 秒 / 60 秒门槛挑选受众；批次之间轮转。 */
   private void schedule() throws SQLException, InterruptedException {
-    long now = System.currentTimeMillis();
+    long now = System.nanoTime();
     record Ready(String scope, long oldest, String conversation, int count) {}
     var ready = new ArrayList<Ready>();
     for (var scope : scopes()) {
       Audience audience = audience(scope);
       if (audience == null) continue;
-      Long retry = retryAfter.get(scope);
+      Long retry = retryAfterNanos.get(scope);
       if (retry != null && now < retry) continue;
       var pending = pendingChanges(scope);
       if (pending.isEmpty()) continue;
-      long oldest = pending.stream().mapToLong(Change::arrivedAt).min().orElse(now);
-      boolean threshold = pending.size() >= BATCH || now - oldest >= Duration.ofSeconds(600).toMillis();
+      long oldest = pending.stream().mapToLong(change ->
+          monotonicArrival(change.scopeKey(), change.eventKey(), change.arrivedAt())).min().orElse(now);
+      boolean threshold = pending.size() >= BATCH || now - oldest >= OLDEST_TRIGGER;
       boolean idle = idleKnown && System.nanoTime() - idleSince >= IDLE_TRIGGER;
       if (threshold || idle) ready.add(new Ready(scope, oldest, audience.conversation(), pending.size()));
     }
@@ -438,8 +448,16 @@ final class AlphaDreaming {
       }
     }
     job.liveRefs = List.copyOf(online);
+    try {
+      for (var ref : job.liveRefs) {
+        job.materials.put(ref, materialFor(frozen, ref, items.get(ref)));
+      }
+    } catch (BuildFailure failure) {
+      fail(job, failure.reason, failure.detail);
+      return;
+    }
     job.phase = "analyze";
-    job.future = model.submit("dream_analyze", context(frozen), materialInput(job, items, false));
+    job.future = model.submit("dream_analyze", context(frozen), materialInput(job));
   }
 
   /** 解析分析笔记并进入整理阶段；无效笔记不得自证为来源。 */
@@ -472,9 +490,14 @@ final class AlphaDreaming {
       return;
     }
     try {
-      Map<String, Rendered> rendered = render(pages, job.frozen.revision());
+      List<Page> split = splitTopics(pages, job.frozen.revision());
+      Map<String, Rendered> rendered = renderTopics(split, job.frozen.revision());
       stage(job, rendered);
-      Map<String, AlphaEvidence.Ref> receipts = submit(job, rendered);
+      Map<String, AlphaEvidence.Ref> receipts = new LinkedHashMap<>();
+      for (var page : rendered.values()) {
+        receipts.put(page.name(), candidate(job, page, page.sourceRefs()));
+      }
+      buildIndexes(job, rendered, receipts);
       readback(job, rendered, receipts);
       writeManifest(job, rendered, receipts);
       activate(job, "PUBLISHED");
@@ -523,8 +546,75 @@ final class AlphaDreaming {
     return List.copyOf(fixed);
   }
 
-  /** 渲染专题页与目录页，保证 UTF-8 LF 与单个结尾换行。 */
-  private Map<String, Rendered> render(List<Page> pages, int revision) throws BuildFailure {
+  /** 超限专题按事实顺序拆分；每页仍不超过 16,384 码点和 128 个直接依赖。 */
+  private List<Page> splitTopics(List<Page> pages, int revision) throws BuildFailure {
+    var splitNames = new LinkedHashMap<String, List<String>>();
+    var parts = new ArrayList<Page>();
+    for (var page : pages) {
+      var pageParts = splitPage(page, revision);
+      splitNames.put(page.name(), pageParts.stream().map(Page::name).toList());
+      parts.addAll(pageParts);
+    }
+    var existing = parts.stream().map(Page::name).collect(java.util.stream.Collectors.toSet());
+    var result = new ArrayList<Page>();
+    for (var page : parts) {
+      var links = new ArrayList<String>();
+      for (var link : page.links()) {
+        var target = splitNames.containsKey(link) ? splitNames.get(link).getFirst() : link;
+        if (existing.contains(target) && !target.equals(page.name()) && !links.contains(target))
+          links.add(target);
+      }
+      result.add(new Page(page.name(), page.title(), page.description(), page.facts(), List.copyOf(links)));
+    }
+    return List.copyOf(result);
+  }
+
+  /** 单个专题页仅在超限时按连续事实分组拆分，单条事实无法合法表示时保留失败。 */
+  private List<Page> splitPage(Page page, int revision) throws BuildFailure {
+    if (fitsTopic(page, page.name(), revision)) return List.of(page);
+    var result = new ArrayList<Page>();
+    var current = new ArrayList<Fact>();
+    int serial = 1;
+    for (var fact : page.facts()) {
+      current.add(fact);
+      var candidate = new Page(page.name() + "-" + serial, page.title(), page.description(),
+          List.copyOf(current), page.links());
+      if (fitsTopic(candidate, candidate.name(), revision)) continue;
+      if (current.size() == 1) throw new BuildFailure("FACT_OVERSIZE", fact.text());
+      current.remove(current.size() - 1);
+      var part = new Page(page.name() + "-" + serial, page.title(), page.description(),
+          List.copyOf(current), page.links());
+      if (!fitsTopic(part, part.name(), revision))
+        throw new BuildFailure("FACT_OVERSIZE", part.name());
+      result.add(part);
+      serial++;
+      current = new ArrayList<>();
+      current.add(fact);
+      var single = new Page(page.name() + "-" + serial, page.title(), page.description(),
+          List.copyOf(current), page.links());
+      if (!fitsTopic(single, single.name(), revision))
+        throw new BuildFailure("FACT_OVERSIZE", fact.text());
+    }
+    if (!current.isEmpty()) {
+      var last = new Page(page.name() + "-" + serial, page.title(), page.description(),
+          List.copyOf(current), page.links());
+      if (!fitsTopic(last, last.name(), revision)) throw new BuildFailure("FACT_OVERSIZE", last.name());
+      result.add(last);
+    }
+    return List.copyOf(result);
+  }
+
+  /** 判断单个专题页的渲染结果是否满足页大小与候选直接依赖上限。 */
+  private static boolean fitsTopic(Page page, String name, int revision) {
+    String markdown = topicMarkdown(page, revision);
+    if (markdown.codePointCount(0, markdown.length()) > 16_384) return false;
+    var refs = new ArrayList<AlphaEvidence.Ref>();
+    for (var fact : page.facts()) for (var ref : fact.refs()) if (!refs.contains(ref)) refs.add(ref);
+    return refs.size() <= 128;
+  }
+
+  /** 渲染已拆分专题页，保持固定 UTF-8 LF 与单个结尾换行。 */
+  private Map<String, Rendered> renderTopics(List<Page> pages, int revision) throws BuildFailure {
     var topics = new ArrayList<Page>(pages);
     topics.sort(Comparator.comparing(Page::name));
     var rendered = new LinkedHashMap<String, Rendered>();
@@ -534,6 +624,7 @@ final class AlphaDreaming {
       if (codepoints > 16_384) throw new BuildFailure("PAGE_OVERSIZE", page.name());
       var refs = new ArrayList<AlphaEvidence.Ref>();
       for (var fact : page.facts()) for (var ref : fact.refs()) if (!refs.contains(ref)) refs.add(ref);
+      if (refs.size() > 128) throw new BuildFailure("PAGE_REFS", page.name());
       var structured = Json.obj("name", page.name(), "title", page.title(),
           "description", page.description());
       var facts = structured.putArray("facts");
@@ -546,18 +637,85 @@ final class AlphaDreaming {
       var links = structured.putArray("links");
       for (var link : page.links()) links.add(link);
       rendered.put(page.name(), new Rendered(page.name(), "topic", markdown,
-          List.copyOf(refs), structured));
+          List.copyOf(refs), structured, page.description()));
     }
-    var entries = new ArrayList<JsonNode>();
-    for (var page : topics) entries.add(Json.obj("name", page.name(), "description", page.description()));
-    String index = indexMarkdown(topics);
-    if (index.codePointCount(0, index.length()) > 16_384)
-      throw new BuildFailure("INDEX_OVERSIZE", "_index");
-    var indexPage = Json.obj("name", "_index");
-    var indexEntries = indexPage.putArray("entries");
-    entries.forEach(indexEntries::add);
-    rendered.put("_index", new Rendered("_index", "index", index, List.of(), indexPage));
     return rendered;
+  }
+
+  /** 按 ASCII 子页名顺序分层生成目录：子页先提交，根目录最后提交。 */
+  private void buildIndexes(Job job, Map<String, Rendered> rendered,
+      Map<String, AlphaEvidence.Ref> receipts) throws SQLException, InterruptedException {
+    var level = new ArrayList<IndexItem>();
+    for (var page : rendered.values()) {
+      level.add(new IndexItem(page.name(), page.description(), page.name(), page.name(),
+          receipts.get(page.name())));
+    }
+    int layer = 1;
+    while (!fitsIndex(level)) {
+      if (layer > 32) throw new BuildFailure("INDEX_DEPTH", "_index");
+      var chunks = packIndex(level);
+      var next = new ArrayList<IndexItem>();
+      int serial = 1;
+      for (var chunk : chunks) {
+        String name = "_index-" + layer + "-" + serial++;
+        var refs = new ArrayList<AlphaEvidence.Ref>();
+        for (var item : chunk) refs.add(item.ref());
+        var shard = indexRendered(name, chunk, List.copyOf(refs));
+        rendered.put(name, shard);
+        stage(job, rendered);
+        var ref = candidate(job, shard, shard.sourceRefs());
+        receipts.put(name, ref);
+        next.add(new IndexItem(name, chunk.getFirst().firstTopic() + ".." + chunk.getLast().lastTopic(),
+            chunk.getFirst().firstTopic(), chunk.getLast().lastTopic(), ref));
+      }
+      level = next;
+      layer++;
+    }
+    var rootRefs = new ArrayList<AlphaEvidence.Ref>();
+    for (var item : level) rootRefs.add(item.ref());
+    var root = indexRendered("_index", level, List.copyOf(rootRefs));
+    rendered.put("_index", root);
+    stage(job, rendered);
+    receipts.put("_index", candidate(job, root, root.sourceRefs()));
+  }
+
+  /** 目录根是否能同时容纳在 128 个直接依赖和 16,384 码点内。 */
+  private static boolean fitsIndex(List<IndexItem> items) {
+    if (items.size() > 128) return false;
+    String markdown = indexMarkdown(items);
+    return markdown.codePointCount(0, markdown.length()) <= 16_384;
+  }
+
+  /** 把已排序目录项从头装入可容纳的最长连续段，形成下一层分片。 */
+  private static List<List<IndexItem>> packIndex(List<IndexItem> items) throws BuildFailure {
+    var sorted = new ArrayList<>(items);
+    sorted.sort(Comparator.comparing(IndexItem::name));
+    var chunks = new ArrayList<List<IndexItem>>();
+    var current = new ArrayList<IndexItem>();
+    for (var item : sorted) {
+      current.add(item);
+      if (fitsIndex(current)) continue;
+      current.remove(current.size() - 1);
+      if (current.isEmpty()) throw new BuildFailure("INDEX_ENTRY_OVERSIZE", item.name());
+      chunks.add(List.copyOf(current));
+      current = new ArrayList<>();
+      current.add(item);
+      if (!fitsIndex(current)) throw new BuildFailure("INDEX_ENTRY_OVERSIZE", item.name());
+    }
+    if (!current.isEmpty()) chunks.add(List.copyOf(current));
+    return List.copyOf(chunks);
+  }
+
+  /** 构造一个目录分片或根目录页。 */
+  private static Rendered indexRendered(String name, List<IndexItem> items,
+      List<AlphaEvidence.Ref> refs) {
+    String markdown = indexMarkdown(items);
+    var page = Json.obj("name", name);
+    var entries = page.putArray("entries");
+    for (var item : items) entries.add(Json.obj("name", item.name(), "description", item.description()));
+    String description = items.isEmpty() ? ""
+        : items.getFirst().firstTopic() + ".." + items.getLast().lastTopic();
+    return new Rendered(name, "index", markdown, refs, page, description);
   }
 
   /** 按契约输出 JSON 字符串：短转义处理常用控制符，其余 U+0000–U+001F 用小写四位十六进制。 */
@@ -613,12 +771,12 @@ final class AlphaDreaming {
     return text.toString();
   }
 
-  /** 生成目录页 Markdown，仅列本代现存子页。 */
-  private static String indexMarkdown(List<Page> pages) {
+  /** 生成目录页 Markdown，仅列本代现存子页或下一层分片。 */
+  private static String indexMarkdown(List<IndexItem> items) {
     var text = new StringBuilder("# 专题索引\n\n");
-    for (var page : pages) {
-      text.append("- [[").append(page.name()).append("]]　")
-          .append(page.description()).append('\n');
+    for (var item : items) {
+      text.append("- [[").append(item.name()).append("]]　")
+          .append(item.description()).append('\n');
     }
     return text.toString();
   }
@@ -639,25 +797,6 @@ final class AlphaDreaming {
     }
     ledger.update("UPDATE wiki_generation SET state='STAGED' WHERE generation_id=?",
         job.frozen.generationId());
-  }
-
-  /** 子页先提交，目录最后提交；每页回执先落盘再继续。 */
-  private Map<String, AlphaEvidence.Ref> submit(Job job, Map<String, Rendered> pages)
-      throws SQLException, InterruptedException {
-    var receipts = new LinkedHashMap<String, AlphaEvidence.Ref>();
-    for (var page : pages.values()) {
-      if (page.name().equals("_index")) continue;
-      receipts.put(page.name(), candidate(job, page, page.sourceRefs()));
-    }
-    var childRefs = new ArrayList<AlphaEvidence.Ref>();
-    for (var name : pages.keySet().stream().filter(name -> !name.equals("_index")).sorted().toList()) {
-      childRefs.add(receipts.get(name));
-    }
-    Rendered index = pages.get("_index");
-    var indexPage = index.withSourceRefs(List.copyOf(childRefs));
-    pages.put("_index", indexPage);
-    receipts.put("_index", candidate(job, indexPage, childRefs));
-    return receipts;
   }
 
   /** 提交单页候选；响应丢失时先按同键查回执，409 直接废弃本代。 */
@@ -708,34 +847,46 @@ final class AlphaDreaming {
     return new AlphaEvidence.Ref(record, revision);
   }
 
-  /** 逐页按清单明确修订回读 Memory 副本并比较本地字节、哈希与码点数。 */
+  /** 按清单明确修订分批回读 Memory 副本，逐页比较本地字节、哈希与码点数。 */
   private void readback(Job job, Map<String, Rendered> pages,
       Map<String, AlphaEvidence.Ref> receipts) throws SQLException, InterruptedException {
+    var ordered = new ArrayList<Map.Entry<Rendered, AlphaEvidence.Ref>>();
     for (var page : pages.values()) {
       var ref = receipts.get(page.name());
       if (ref == null) throw new BuildFailure("READBACK_MISSING", page.name());
-      var body = Json.obj("context", context(job.frozen),
-          "targets", List.of(ref.json()), "kind", "HISTORY", "use", "CITE",
-          "as_of_valid", job.frozen.occurredAt().toString(), "start", 0, "length", 16_384);
+      ordered.add(Map.entry(page, ref));
+    }
+    for (int start = 0; start < ordered.size(); start += 128) {
+      var chunk = ordered.subList(start, Math.min(start + 128, ordered.size()));
+      var targets = Json.M.createArrayNode();
+      for (var entry : chunk) targets.add(entry.getValue().json());
+      var body = Json.obj("context", context(job.frozen), "targets", targets,
+          "kind", "HISTORY", "use", "CITE", "as_of_valid", job.frozen.occurredAt().toString(),
+          "start", 0, "length", 16_384);
       var response = memory.read(body);
-      if (response.status() != 200) throw new BuildFailure("READBACK_FAILED", page.name());
-      JsonNode item = null;
+      if (response.status() != 200) throw new BuildFailure("READBACK_FAILED", "batch");
+      var items = new HashMap<AlphaEvidence.Ref, JsonNode>();
       for (var row : response.body().path("items")) {
         var got = ref(row.path("ref"));
-        if (ref.equals(got)) item = row;
+        if (got != null) items.put(got, row);
       }
-      if (item == null || !item.path("status").asText().equals("ONLINE"))
-        throw new BuildFailure("READBACK_MISSING", page.name());
-      String text = item.path("text").asText(null);
-      if (text == null || !text.equals(page.markdown()))
-        throw new BuildFailure("READBACK_CONTENT", page.name());
-      byte[] local = page.markdown().getBytes(StandardCharsets.UTF_8);
-      byte[] remote = text.getBytes(StandardCharsets.UTF_8);
-      if (!java.util.Arrays.equals(local, remote)
-          || !Json.hash(local).equals(Json.hash(remote))
-          || page.markdown().codePointCount(0, page.markdown().length())
-              != text.codePointCount(0, text.length()))
-        throw new BuildFailure("READBACK_HASH", page.name());
+      for (var entry : chunk) {
+        var page = entry.getKey();
+        var ref = entry.getValue();
+        JsonNode item = items.get(ref);
+        if (item == null || !item.path("status").asText().equals("ONLINE"))
+          throw new BuildFailure("READBACK_MISSING", page.name());
+        String text = item.path("text").asText(null);
+        if (text == null || !text.equals(page.markdown()))
+          throw new BuildFailure("READBACK_CONTENT", page.name());
+        byte[] local = page.markdown().getBytes(StandardCharsets.UTF_8);
+        byte[] remote = text.getBytes(StandardCharsets.UTF_8);
+        if (!java.util.Arrays.equals(local, remote)
+            || !Json.hash(local).equals(Json.hash(remote))
+            || page.markdown().codePointCount(0, page.markdown().length())
+                != text.codePointCount(0, text.length()))
+          throw new BuildFailure("READBACK_HASH", page.name());
+      }
     }
   }
 
@@ -806,7 +957,7 @@ final class AlphaDreaming {
     current = null;
     lastScope = frozen.scopeKey();
     failures.remove(frozen.scopeKey());
-    retryAfter.remove(frozen.scopeKey());
+    retryAfterNanos.remove(frozen.scopeKey());
     workerState.put(frozen.scopeKey(),
         pendingChanges(frozen.scopeKey()).isEmpty() ? "IDLE" : "WAITING");
   }
@@ -842,7 +993,7 @@ final class AlphaDreaming {
     current = null;
     lastScope = frozen.scopeKey();
     failures.remove(frozen.scopeKey());
-    retryAfter.remove(frozen.scopeKey());
+    retryAfterNanos.remove(frozen.scopeKey());
     workerState.put(frozen.scopeKey(), "IDLE");
   }
 
@@ -855,8 +1006,9 @@ final class AlphaDreaming {
       ledger.update("INSERT INTO wiki_reject VALUES (?,?,?,?,?)",
           frozen.scopeKey(), frozen.generationId(), reason, detail, System.currentTimeMillis());
       int count = failures.merge(frozen.scopeKey(), 1, Integer::sum);
-      long delay = Math.min(60_000L, 1_000L << Math.min(count, 6));
-      retryAfter.put(frozen.scopeKey(), System.currentTimeMillis() + delay);
+      long delayNanos = Math.min(Duration.ofMinutes(1).toNanos(),
+          1_000_000_000L << Math.min(count, 6));
+      retryAfterNanos.put(frozen.scopeKey(), System.nanoTime() + delayNanos);
       workerState.put(frozen.scopeKey(), "BACKOFF");
     }
     current = null;
@@ -956,43 +1108,6 @@ final class AlphaDreaming {
         "session_id", conversation, "role", "MASTER", "actor_id", config.account());
   }
 
-  /** 构造分析/整理输入；MIXED 只提供已确认 fact_spans 的子串，引用仍指向整条原文。 */
-  private ObjectNode materialInput(Job job, Map<AlphaEvidence.Ref, JsonNode> items, boolean organize)
-      throws SQLException {
-    var input = Json.obj("generation_id", job.frozen.generationId(),
-        "audience", audienceOrEmpty(job.frozen.scopeKey()));
-    if (organize && job.notes != null) input.set("notes", job.notes.path("notes"));
-    var facts = input.putArray("facts");
-    for (var ref : job.liveRefs) {
-      var item = items.get(ref);
-      if (item == null) continue;
-      var row = facts.addObject();
-      row.put("record_id", ref.id());
-      row.put("revision", ref.revision());
-      row.put("text", materialText(job, ref, item.path("text").asText("")));
-      row.set("source_refs", item.path("source_refs"));
-    }
-    return input;
-  }
-
-  /** 从本批变更找到 MIXED 归类，只拼接已确认的新增陈述子串。 */
-  private String materialText(Job job, AlphaEvidence.Ref ref, String whole) throws SQLException {
-    String eventKey = null;
-    for (var change : job.frozen.changes()) {
-      if (change.recordId().equals(ref.id()) && change.recordRev() == ref.revision()) {
-        eventKey = change.eventKey();
-      }
-    }
-    if (eventKey == null) return whole;
-    String label = ledger.classification(eventKey);
-    if (!"MIXED".equals(label)) return whole;
-    var spans = spans(eventKey);
-    if (spans.isEmpty()) return whole;
-    var parts = new ArrayList<String>();
-    for (var span : spans) parts.add(sliceByCodepoints(whole, span[0], span[1]));
-    return String.join("\n", parts);
-  }
-
   /** 读取 MIXED 归类保存的码点区间。 */
   private List<int[]> spans(String eventKey) throws SQLException {
     try (var statement = ledger.connection().prepareStatement("""
@@ -1012,14 +1127,81 @@ final class AlphaDreaming {
     }
   }
 
-  /** 按 Unicode 码点截取零基半开区间。 */
-  private static String sliceByCodepoints(String text, int start, int end) {
-    int total = text.codePointCount(0, text.length());
-    int from = Math.max(0, Math.min(start, total));
-    int to = Math.max(from, Math.min(end, total));
-    int fromIndex = text.offsetByCodePoints(0, from);
-    int toIndex = text.offsetByCodePoints(0, to);
-    return text.substring(fromIndex, toIndex);
+  /** 构造分析输入；MIXED 只提供已确认 fact_spans 的显式窗口正文，引用仍指向整条原文。 */
+  private ObjectNode materialInput(Job job) {
+    var input = Json.obj("generation_id", job.frozen.generationId(),
+        "audience", audienceOrEmpty(job.frozen.scopeKey()));
+    var facts = input.putArray("facts");
+    for (var ref : job.liveRefs) {
+      var row = facts.addObject();
+      row.put("record_id", ref.id());
+      row.put("revision", ref.revision());
+      row.put("text", job.materials.getOrDefault(ref, ""));
+    }
+    return input;
+  }
+
+  /** 按归类读取材料：MIXED 用 fact_spans 的码点窗口直接取子串，其他类型读完整原文。 */
+  private String materialFor(Frozen frozen, AlphaEvidence.Ref ref, JsonNode item)
+      throws SQLException, InterruptedException {
+    String eventKey = eventKey(frozen, ref);
+    String label = eventKey == null ? null : ledger.classification(eventKey);
+    if ("MIXED".equals(label)) {
+      var spans = spans(eventKey);
+      if (!spans.isEmpty()) {
+        var parts = new ArrayList<String>();
+        for (var span : spans) {
+          int length = span[1] - span[0];
+          if (length <= 0) continue;
+          parts.add(readWindow(frozen, ref, span[0], length));
+        }
+        if (!parts.isEmpty()) return String.join("\n", parts);
+      }
+    }
+    return fullText(frozen, ref, item);
+  }
+
+  /** 读取完整原文；首窗恰好填满时继续按窗口读取，绝不把截断当完整材料。 */
+  private String fullText(Frozen frozen, AlphaEvidence.Ref ref, JsonNode item)
+      throws SQLException, InterruptedException {
+    String first = item.path("text").asText("");
+    if (first.codePointCount(0, first.length()) < 16_384) return first;
+    var text = new StringBuilder(first);
+    for (int start = 16_384; start < 16_384 * 1024; start += 16_384) {
+      String chunk = readWindow(frozen, ref, start, 16_384);
+      text.append(chunk);
+      if (chunk.codePointCount(0, chunk.length()) < 16_384) return text.toString();
+    }
+    throw new BuildFailure("MATERIAL_OVERSIZE", ref.id());
+  }
+
+  /** 以显式 start/length 读取同一精确 ref 的可引用窗口。 */
+  private String readWindow(Frozen frozen, AlphaEvidence.Ref ref, int start, int length)
+      throws SQLException, InterruptedException {
+    var body = Json.obj("context", context(frozen), "targets", List.of(ref.json()),
+        "kind", "HISTORY", "use", "CITE", "as_of_valid", frozen.occurredAt().toString(),
+        "start", start, "length", length);
+    var response = memory.read(body);
+    if (response.status() != 200) throw new BuildFailure("MATERIAL_READ", ref.id());
+    JsonNode value = response.body();
+    if (!value.path("items").isArray()) throw new BuildFailure("MATERIAL_READ", ref.id());
+    String conversation = audienceOrEmpty(frozen.scopeKey()).path("conversation_id").asText();
+    for (var row : value.path("items")) {
+      var got = ref(row.path("ref"));
+      if (ref.equals(got) && row.path("status").asText().equals("ONLINE")
+          && conversation.equals(row.path("citation_scope").asText()))
+        return row.path("text").asText("");
+    }
+    throw new BuildFailure("MATERIAL_READ", ref.id());
+  }
+
+  /** 找到该精确 ref 对应的本批变更事件键。 */
+  private static String eventKey(Frozen frozen, AlphaEvidence.Ref ref) {
+    for (var change : frozen.changes()) {
+      if (change.recordId().equals(ref.id()) && change.recordRev() == ref.revision())
+        return change.eventKey();
+    }
+    return null;
   }
 
   /** 整理阶段沿冻结材料与笔记构造同一输入的后续调用。 */
@@ -1032,6 +1214,7 @@ final class AlphaDreaming {
       var row = facts.addObject();
       row.put("record_id", ref.id());
       row.put("revision", ref.revision());
+      row.put("text", job.materials.getOrDefault(ref, ""));
     }
     return input;
   }
@@ -1115,13 +1298,13 @@ final class AlphaDreaming {
 
   /** 刷新每个受众的可观察 worker_state。 */
   private void refreshWorkerStates() throws SQLException {
-    long now = System.currentTimeMillis();
+    long now = System.nanoTime();
     for (var scope : scopes()) {
       if (current != null && current.frozen.scopeKey().equals(scope)) {
         workerState.put(scope, current.phase.equals("organize") ? "VERIFYING" : "BUILDING");
         continue;
       }
-      Long retry = retryAfter.get(scope);
+      Long retry = retryAfterNanos.get(scope);
       if (retry != null && now < retry) {
         workerState.put(scope, "BACKOFF");
         continue;
@@ -1145,7 +1328,7 @@ final class AlphaDreaming {
   /**
    * 启动时仅用本地账本补齐入站与受众登记，不重发 Memory；入站顺序以首次接受为准。
    */
-  void recover() throws SQLException {
+  void recover() throws SQLException, InterruptedException {
     record Persisted(String key, String path, String request, String state, String details,
         String received) {}
     var persisted = new ArrayList<Persisted>();
@@ -1250,6 +1433,170 @@ final class AlphaDreaming {
         }
       }
     }
+    resumeGenerations();
+  }
+
+  /** 重启时按原 generation_id 恢复已完整落盘但尚未切换指针的候选代。 */
+  private void resumeGenerations() throws SQLException, InterruptedException {
+    record GenerationRow(String scope, String generation, String base, int revision,
+        long through, long createdAt) {}
+    var rows = new ArrayList<GenerationRow>();
+    try (var statement = ledger.connection().createStatement();
+         var results = statement.executeQuery("""
+             SELECT * FROM wiki_generation
+              WHERE state IN ('BUILDING','STAGED','VERIFIED') ORDER BY created_at
+             """)) {
+      while (results.next()) {
+        rows.add(new GenerationRow(results.getString("scope_key"),
+            results.getString("generation_id"), results.getString("base_generation"),
+            results.getInt("revision"), results.getLong("through_seq"), results.getLong("created_at")));
+      }
+    }
+    for (var row : rows) resume(row.scope(), row.generation(), row.base(), row.revision(),
+        row.through(), row.createdAt());
+  }
+
+  /** 重核本地文件、原始事件键回执、基准与来源后提交一次同一代的指针切换。 */
+  private void resume(String scope, String generation, String base, int revision, long through,
+      long createdAt) throws SQLException, InterruptedException {
+    Audience audience = audience(scope);
+    if (audience == null
+        || !java.util.Objects.equals(audience.activeGeneration(), base)
+        || audience.revision() != revision - 1) {
+      abandon(scope, generation, "BASE_ADVANCED", "resume");
+      return;
+    }
+    Frozen frozen = new Frozen(scope, generation, base, revision, through, through,
+        inboundCutoff(scope), Instant.ofEpochMilli(createdAt), changesThrough(scope, through));
+    Job job = new Job(frozen, lease);
+    java.nio.file.Path dir = generationDir(frozen);
+    java.nio.file.Path manifestPath = dir.resolve("manifest.json");
+    if (!java.nio.file.Files.isRegularFile(manifestPath)) {
+      abandon(scope, generation, "MANIFEST_MISSING", "resume");
+      return;
+    }
+    JsonNode manifest;
+    try {
+      manifest = Json.parse(java.nio.file.Files.readString(manifestPath, StandardCharsets.UTF_8));
+    } catch (java.io.IOException | IllegalArgumentException e) {
+      abandon(scope, generation, "MANIFEST_INVALID", e.toString());
+      return;
+    }
+    JsonNode files = manifest.path("files");
+    if (!files.isObject() || files.isEmpty() || !files.has("_index")) {
+      abandon(scope, generation, "MANIFEST_INCOMPLETE", "resume");
+      return;
+    }
+    var rendered = new LinkedHashMap<String, Rendered>();
+    var receipts = new LinkedHashMap<String, AlphaEvidence.Ref>();
+    var fields = files.fields();
+    while (fields.hasNext()) {
+      var entry = fields.next();
+      String name = entry.getKey();
+      JsonNode meta = entry.getValue();
+      java.nio.file.Path pagePath = dir.resolve(name + ".md");
+      if (!java.nio.file.Files.isRegularFile(pagePath)) {
+        abandon(scope, generation, "PAGE_MISSING", name);
+        return;
+      }
+      String markdown;
+      try {
+        markdown = java.nio.file.Files.readString(pagePath, StandardCharsets.UTF_8);
+      } catch (java.io.IOException e) {
+        abandon(scope, generation, "PAGE_INVALID", name);
+        return;
+      }
+      byte[] bytes = markdown.getBytes(StandardCharsets.UTF_8);
+      if (meta.has("sha256") && !Json.hash(bytes).equals(meta.path("sha256").asText())) {
+        abandon(scope, generation, "PAGE_CORRUPT", name);
+        return;
+      }
+      if (meta.has("codepoints")
+          && meta.path("codepoints").asInt() != markdown.codePointCount(0, markdown.length())) {
+        abandon(scope, generation, "PAGE_CORRUPT", name);
+        return;
+      }
+      var ref = meta.path("ref").isObject() ? ref(meta.path("ref")) : receipt(scope, generation, name);
+      if (ref == null) ref = lookupCandidate(scope, generation, name);
+      if (ref == null) {
+        abandon(scope, generation, "RECEIPT_MISSING", name);
+        return;
+      }
+      var sourceRefs = new ArrayList<AlphaEvidence.Ref>();
+      for (var raw : meta.path("source_refs")) {
+        var source = ref(raw);
+        if (source != null && !sourceRefs.contains(source)) sourceRefs.add(source);
+      }
+      JsonNode page = meta.path("page").isObject() ? meta.path("page") : Json.obj("name", name);
+      String kind = meta.path("kind").asText(name.startsWith("_index") ? "index" : "topic");
+      String description = page.path("description").asText("");
+      rendered.put(name, new Rendered(name, kind, markdown, List.copyOf(sourceRefs), page, description));
+      receipts.put(name, ref);
+    }
+    try {
+      readback(job, rendered, receipts);
+    } catch (BuildFailure failure) {
+      abandon(scope, generation, failure.reason, failure.detail);
+      return;
+    }
+    var sources = new ArrayList<AlphaEvidence.Ref>();
+    for (var page : rendered.values()) {
+      for (var ref : page.sourceRefs()) if (!sources.contains(ref)) sources.add(ref);
+    }
+    var verified = readRefs(frozen, sources);
+    if (verified == null || !verified.keySet().containsAll(sources)) {
+      abandon(scope, generation, "SOURCE_CHANGED", "resume");
+      return;
+    }
+    try {
+      writeManifest(job, rendered, receipts);
+    } catch (BuildFailure failure) {
+      abandon(scope, generation, failure.reason, failure.detail);
+      return;
+    }
+    activate(job, "PUBLISHED");
+  }
+
+  /** 按原 source_instance/event_id 找回候选回执并落盘。 */
+  private AlphaEvidence.Ref lookupCandidate(String scope, String generation, String page)
+      throws SQLException, InterruptedException {
+    String eventId = "wiki:" + scope + ":" + generation + ":" + page;
+    var response = memory.lookup(eventId);
+    if (response.status() != 200 || !AlphaMemory.durable(response.body())) return null;
+    String record = response.body().path("record_id").asText();
+    long revision = response.body().path("revision").asLong();
+    if (!AlphaControl.RECORD_ID.matcher(record).matches() || revision < 1) return null;
+    ledger.update("""
+        INSERT OR REPLACE INTO wiki_receipt
+          (scope_key,generation_id,page,event_id,record_id,revision,seq)
+        VALUES (?,?,?,?,?,?,?)
+        """, scope, generation, page, eventId, record, revision,
+        response.body().path("seq").asLong());
+    return new AlphaEvidence.Ref(record, revision);
+  }
+
+  /** 废弃无法恢复的代并保留待办。 */
+  private void abandon(String scope, String generation, String reason, String detail)
+      throws SQLException {
+    ledger.update("UPDATE wiki_generation SET state='ABANDONED', detail=? WHERE generation_id=?",
+        detail, generation);
+    ledger.update("INSERT INTO wiki_reject VALUES (?,?,?,?,?)",
+        scope, generation, reason, detail, System.currentTimeMillis());
+  }
+
+  /** 读取冻结截止内的全部变更元数据，供恢复代保持同一边界。 */
+  private List<Change> changesThrough(String scope, long through) throws SQLException {
+    var result = new ArrayList<Change>();
+    try (var statement = ledger.connection().prepareStatement("""
+        SELECT * FROM wiki_change WHERE scope_key=? AND seq<=? ORDER BY seq
+        """)) {
+      statement.setString(1, scope);
+      statement.setLong(2, through);
+      try (var rows = statement.executeQuery()) {
+        while (rows.next()) result.add(readChange(rows));
+      }
+    }
+    return List.copyOf(result);
   }
 
   /** 回执含精确来源时才视为登记就绪。 */
@@ -1293,6 +1640,22 @@ final class AlphaDreaming {
     }
   }
 
+  /** 首次入站或恢复时建立单调钟基线；墙钟只用于重启时还原一次积压年龄。 */
+  private long monotonicArrival(String scope, String eventKey, long arrivedAtWall) {
+    String key = arrivalKey(scope, eventKey);
+    Long known = acceptedNanos.get(key);
+    if (known != null) return known;
+    long ageNanos = Math.max(0, System.currentTimeMillis() - arrivedAtWall) * 1_000_000L;
+    long value = System.nanoTime() - ageNanos;
+    acceptedNanos.put(key, value);
+    return value;
+  }
+
+  /** 组合受众与事件键，避免不同受众同键共用积压年龄。 */
+  private static String arrivalKey(String scope, String eventKey) {
+    return scope + "\u0000" + eventKey;
+  }
+
   /** 查询或创建受众目录并返回作用域键。 */
   private String ensureAudience(String conversation) throws SQLException {
     String scope = scopeKey(config.character(), stream, conversation);
@@ -1312,6 +1675,7 @@ final class AlphaDreaming {
           (scope_key,event_key,inbound_seq,kind,arrived_at,codepoints,ready,consumed)
         VALUES (?,?,?,?,?,?,0,0)
         """, scope, eventKey, inbound, kind, System.currentTimeMillis(), codepoints);
+    acceptedNanos.putIfAbsent(arrivalKey(scope, eventKey), System.nanoTime());
   }
 
   /** 读取受众目录，不存在时返回空值。 */
