@@ -100,6 +100,7 @@ final class AlphaSession {
     foreground = new AlphaForeground(config, ledger, memory, binding, model, health.retrievalMode());
     dreaming = new AlphaDreaming(config, ledger, memory, model, binding.stream());
     foreground.backgroundGate(dreaming::wireBusy);
+    foreground.questionState(new AlphaQuestionSnapshot(config, ledger, binding.stream()));
     foreground.noteChange(health.head());
   }
 
