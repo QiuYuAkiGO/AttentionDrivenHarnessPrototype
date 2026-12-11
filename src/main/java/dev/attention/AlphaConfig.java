@@ -13,14 +13,14 @@ import java.util.regex.Pattern;
 record AlphaConfig(
     Path directory, URI memory, String character, String source, String token,
     String account, Set<String> groups, Set<String> peers, String grantToken,
-    String provider, Path modelConfig, int maxScoreAttempts) {
+    String provider, Path modelConfig, int maxScoreAttempts, int scoreProtocolVersion) {
   static final Pattern ACCOUNT = Pattern.compile("[1-9][0-9]{4,15}");
   static final Pattern GROUP = Pattern.compile("[1-9][0-9]{0,19}");
   private static final Pattern ORIGIN = Pattern.compile("http://127\\.0\\.0\\.1:[0-9]{1,5}");
   private static final Set<String> KEYS = Set.of("dataDirectory", "memoryBaseUrl",
       "characterId", "sourceInstance", "accessTokenEnv", "accountId",
       "allowedGroupIds", "allowedPrivatePeerIds", "adapter", "grantAccessTokenEnv",
-      "provider", "modelConfig", "maxScoreAttempts");
+      "provider", "modelConfig", "maxScoreAttempts", "scoreProtocolVersion");
 
   /**
    * 读取 UTF-8 properties，校验 Alpha 启动参数并从环境解析 Memory 凭据。
@@ -79,7 +79,7 @@ record AlphaConfig(
     if (!props.getProperty("adapter", "mock").equals("mock")) throw invalid("adapter");
     return new AlphaConfig(directory, memory, character, source, token, account,
         allowlist(props, "allowedGroupIds", GROUP), allowlist(props, "allowedPrivatePeerIds", ACCOUNT),
-        grantToken, provider, modelConfig, scoreAttempts(props));
+        grantToken, provider, modelConfig, scoreAttempts(props), scoreVersion(props));
   }
 
   /**
@@ -97,6 +97,19 @@ record AlphaConfig(
       throw invalid("maxScoreAttempts");
     }
     throw invalid("maxScoreAttempts");
+  }
+
+  /**
+   * 读取评分协议版本；缺省为阶段二协议，显式空值或未知值在就绪前失败。
+   * @param props Alpha 启动配置
+   * @return 2 或 3
+   */
+  private static int scoreVersion(Properties props) {
+    if (!props.containsKey("scoreProtocolVersion")) return 2;
+    String value = props.getProperty("scoreProtocolVersion");
+    if ("2".equals(value)) return 2;
+    if ("3".equals(value)) return 3;
+    throw invalid("scoreProtocolVersion");
   }
 
   /** 读取指定环境变量中的 HTTP 凭据，不在错误中附带凭据值。 */

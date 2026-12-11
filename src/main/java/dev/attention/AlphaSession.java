@@ -99,6 +99,7 @@ final class AlphaSession {
     ledger.resetPendingSchedule();
     foreground = new AlphaForeground(config, ledger, memory, binding, model);
     dreaming = new AlphaDreaming(config, ledger, memory, model, binding.stream());
+    dreaming.recover();
     foreground.backgroundGate(dreaming::wireBusy);
     foreground.noteChange(health.head());
   }
@@ -248,11 +249,11 @@ final class AlphaSession {
         reference = Json.obj("record_id", reply.details().path("record_id"),
             "revision", reply.details().path("revision"));
     }
-    // 先提交原始身份和冻结请求，进程在 HTTP 调用前后中断都能恢复对账。
-    ledger.insert(key, event, event.ingest(config, reference), attention);
+    // 先提交原始身份、冻结请求与受众入站行，进程在 HTTP 调用前后中断都能恢复对账。
+    ledger.insert(key, event, event.ingest(config, reference), attention,
+        () -> dreaming.onMessageAccepted(event, key));
     foreground.preempt();
     dreaming.preempt();
-    dreaming.onMessageAccepted(event, key);
     post(ledger.find(key));
     return ledger.find(key).result("receive");
   }
@@ -270,10 +271,11 @@ final class AlphaSession {
       ledger.markConflict(key);
       return result(operation, key, "CONFLICT").put("code", CONFLICT);
     }
-    ledger.insert(control);
+    ledger.insert(control, () -> {
+      if (control.refusal() == null) dreaming.onControlAccepted(control);
+    });
     if (control.refusal() == null) {
       dreaming.preempt();
-      dreaming.onControlAccepted(control);
       if (!operation.equals("grant")) foreground.invalidate();
       post(ledger.find(key));
     }
@@ -332,8 +334,8 @@ final class AlphaSession {
 
   /** 确认持久回执，并把权限与修订的水位传给后续前台读取。 */
   private void complete(AlphaLedger.Entry entry, ObjectNode receipt) throws SQLException {
-    ledger.complete(entry.key(), "DURABLE", receipt);
-    dreaming.onDurable(ledger.find(entry.key()));
+    ledger.complete(entry.key(), "DURABLE", receipt,
+        () -> dreaming.onDurable(ledger.find(entry.key())));
     if (entry.key().startsWith("cmd:")) foreground.noteChange(receipt.path("seq").longValue());
   }
 

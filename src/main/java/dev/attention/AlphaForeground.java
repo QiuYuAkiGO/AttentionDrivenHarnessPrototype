@@ -69,6 +69,7 @@ final class AlphaForeground implements AutoCloseable {
   private final AlphaEvidence evidence;
   private final AlphaModel model;
   private final String stream;
+  private final int scoreProtocolVersion;
   private final Map<String, Long> sendDeadlines = new LinkedHashMap<>();
   private final Map<String, Score> scores = new HashMap<>();
   private final Map<String, ObjectNode> prefixes = new HashMap<>();
@@ -91,6 +92,7 @@ final class AlphaForeground implements AutoCloseable {
     this.evidence = new AlphaEvidence(memory, binding.stream());
     this.model = model;
     this.stream = binding.stream();
+    this.scoreProtocolVersion = config.scoreProtocolVersion();
     this.knownSeq = binding.head();
     this.focus = store.focus();
     this.forced.addAll(store.urgent());
@@ -441,6 +443,10 @@ final class AlphaForeground implements AutoCloseable {
       if (row.has("contextOnly") && !row.path("contextOnly").isBoolean())
         throw new ScoreFormat(field + "contextOnly", "必须是布尔值");
       var task = byId.get(id);
+      if (scoreProtocolVersion >= 3 && task.type().equals("message")
+          && ledger.classification(id) == null) {
+        validateClassification(task, row, field);
+      }
       try {
         times.put(id, AlphaAttention.modelTimes(row, task.received(), task.attention()));
       } catch (IllegalArgumentException invalid) {
@@ -466,12 +472,42 @@ final class AlphaForeground implements AutoCloseable {
     prefixes.put(call.score().candidates().getFirst().audience(), call.score().prefix());
   }
 
+  /**
+   * v3 普通消息必须在评分行给出可复核的四类标签；非法批次整体进入既有修复路径。
+   */
+  private void validateClassification(Task task, JsonNode row, String field) {
+    String value = row.path("classification").asText("");
+    if (!Set.of("FACT", "MIXED", "QUESTION", "TASK").contains(value))
+      throw new ScoreFormat(field + "classification", "v3 普通消息必须返回 FACT、MIXED、QUESTION 或 TASK");
+    JsonNode spans = row.path("fact_spans");
+    if (!value.equals("MIXED")) {
+      if (spans.isArray() && !spans.isEmpty())
+        throw new ScoreFormat(field + "fact_spans", "纯事实、问句或任务不得携带 fact_spans");
+      return;
+    }
+    if (!spans.isArray() || spans.isEmpty())
+      throw new ScoreFormat(field + "fact_spans", "MIXED 必须给出非空且有序的码点区间");
+    int previous = -1;
+    int contentLength = task.request().path("content").asText("")
+        .codePointCount(0, task.request().path("content").asText("").length());
+    for (var span : spans) {
+      if (!span.isArray() || span.size() != 2
+          || !span.get(0).isIntegralNumber() || !span.get(1).isIntegralNumber())
+        throw new ScoreFormat(field + "fact_spans", "每个区间必须是两个整数");
+      int start = span.get(0).intValue();
+      int end = span.get(1).intValue();
+      if (start < 0 || end <= start || start < previous || end > contentLength)
+        throw new ScoreFormat(field + "fact_spans", "区间必须有序、不重叠且落在原文内");
+      previous = end;
+    }
+  }
+
   /** 把评分行携带的稳定归类标签写入 3A/3B 共用表，缺失标签时保持旧行为。 */
   private void classify(String eventId, JsonNode row) throws SQLException {
     JsonNode label = row.path("classification");
     if (!label.isTextual()) return;
     String value = label.textValue();
-    if (!Set.of("FACT", "MIXED", "QUESTION").contains(value)) return;
+    if (!Set.of("FACT", "MIXED", "QUESTION", "TASK").contains(value)) return;
     var spans = Json.M.createArrayNode();
     if (value.equals("MIXED") && row.path("fact_spans").isArray()) {
       for (var span : row.path("fact_spans")) {
