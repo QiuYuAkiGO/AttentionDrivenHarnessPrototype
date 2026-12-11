@@ -59,7 +59,8 @@ final class AlphaQuestionSnapshot implements AlphaQuestionState {
     try (var query = ledger.connection().prepareStatement("""
         SELECT c.seq,c.kind,c.record_id,c.record_rev,c.target_id,c.codepoints,
                e.event_id AS original_id,original.classification,original.fact_spans,
-               length(json_extract(e.request,'$.content')) AS original_length
+               CASE WHEN instr(json_extract(e.request,'$.content'),char(0))=0
+                    THEN length(json_extract(e.request,'$.content')) END AS original_length
         FROM wiki_change c JOIN wiki_inbound i USING(scope_key,event_key)
         LEFT JOIN events e ON e.path='/v2/ingest' AND e.state='DURABLE'
           AND json_extract(e.details,'$.record_id')=c.record_id
