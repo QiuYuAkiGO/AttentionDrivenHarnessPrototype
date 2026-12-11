@@ -38,9 +38,10 @@ record PendingPage(List<ChangeEntry> entries, Long nextCursor, long throughWater
 record FrozenSnapshot(CurrentSnapshot snapshot, long throughWatermark, long inboundSeq,
                       boolean gap, List<Undetermined> undetermined) {}
 record Undetermined(long fromInbound, long toInbound) {}   // 问句之前仍 PENDING 的入站区间
-// 按"问句在持久入站顺序中的位置"冻结。throughWatermark 是**连续前缀边界**：
-// 只有当 (0, w] 内每个已登记变更的入站位置都 ≤ 问句入站位置时，w 才可推进；
-// 遇到第一个"已登记但入站位置晚于问句"的变更即停（见 §6.1 的 f1/q/f2 例子）。
+// 按"问句在持久入站顺序中的位置"冻结。throughWatermark 是**按入站顺序已提交的连续边界**：
+// 只有当 (0, w] 内每个已提交变更的入站位置都 ≤ 问句入站位置时才推进；
+// 遇到第一个入站位置晚于问句的变更即停（见 §6.1 的 f1/q/f2 例子，提交器保证 seq 顺序 == 入站顺序）。
+// undetermined 列出入站序早于问句、但尚无 CONFIRMED 归类行的区间（含"还没有归类行"的事件）。
 // gap=true 表示范围内的旧代已被清理、无法按上界取到旧代，读侧按缺口处理。
 
 record FactSpan(int start, int end) {}                            // Unicode 码点，零基半开
@@ -166,7 +167,13 @@ IDLE ──(有积压 且 空闲边界满足)──▶ BUILDING ──(暂存完
 5. `pendingFor()` 仍按连续上下界分页；若调用方请求的区间跨过未提交段，返回 `undetermined` 标记而非静默跳过。
 6. 纯 `QUESTION` 也必须有入站位置（`AlphaLedger` 首接受时写），否则 `freeze()` 无法定界。
 
-**完整性判据**：只有"问句之前的入站事件全部已提交（无 PENDING）"时，才允许对该问作完整性判断；否则是"部分视图"。
+**完整性判据**：只有"问句之前的入站事件全部已提交（无 PENDING、无缺行）"时，才允许对该问作完整性判断；否则是"部分视图"。
+
+补充规则（2026-12-11 Sol 第三轮确认）：
+- 扫描时**连"还没有归类行"的更早入站事件也算未确定**：提交器不能因为没有行就跳过，必须等它归类（或显式判为 IGNORED）才解除阻塞。
+- 纯 `QUESTION` 归类成功 → 解除 head-of-line 阻塞、**不产生**事实变更、不推进 `fact_watermark`。
+- 水位内的 `MIXED` 必须**本条事实已提交**后才允许回答；未提交则该问带 `undetermined`，不判完整命中。
+- 3A 消费 `undetermined`：存在未确定变更时，交付不得宣称完整。
 
 
 ## 7. 冻结与模型调用（B3）
