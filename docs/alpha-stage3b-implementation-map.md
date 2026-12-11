@@ -35,7 +35,9 @@ record CurrentSnapshot(SnapshotState state, String generationId, String baseGene
 
 record PendingPage(List<ChangeEntry> entries, Long nextCursor, long throughWatermark) {}
 
-record FrozenSnapshot(CurrentSnapshot snapshot, long throughWatermark, long inboundSeq, boolean gap) {}
+record FrozenSnapshot(CurrentSnapshot snapshot, long throughWatermark, long inboundSeq,
+                      boolean gap, List<Undetermined> undetermined) {}
+record Undetermined(long fromInbound, long toInbound) {}   // 问句之前仍 PENDING 的入站区间
 // 按"问句在持久入站顺序中的位置"冻结。throughWatermark 是**连续前缀边界**：
 // 只有当 (0, w] 内每个已登记变更的入站位置都 ≤ 问句入站位置时，w 才可推进；
 // 遇到第一个"已登记但入站位置晚于问句"的变更即停（见 §6.1 的 f1/q/f2 例子）。
@@ -101,7 +103,8 @@ interface WikiBoundary {
 | --- | --- | --- |
 | `wiki_audience` | `scope_key` PK，`character_id/stream_id/conversation_id`，`fact_watermark`，`revision`，`active_generation`，`worker_state`，`first_seen_at` | 受众与活动指针 |
 | `wiki_change` | `scope_key`，`seq`，`event_key`，`kind`（SOURCE/INVALIDATION），`record_id`，`record_rev`，`target_id`，`target_rev`，`codepoints`，`correlation`，`arrived_at`，`consumed_gen` | 事实变更日志（B1） |
-| `alpha_inbound` | `global_seq` INTEGER PK AUTOINCREMENT，`event_key` UNIQUE，`received_at` | **由 `AlphaLedger` 首次接受入站时写入**（消息与控制命令都写），不等到 `register()` 分配序号；`freeze()` 的唯一定界依据 |
+| `alpha_inbound` | `global_seq` INTEGER PK AUTOINCREMENT，`event_key` UNIQUE，`received_at` | **由 `AlphaLedger` 首次接受入站时写入**（消息与控制命令都写），不等到 `register()`；入站顺序的唯一权威 |
+| `wiki_classification` | `event_key` PK，`scope_key`，`spans_json`，`record_id`，`record_rev`，`kind`，`target_id`，`target_rev`，`status`（PENDING/CONFIRMED），`classified_at` | 归类结果暂存；提交器按入站顺序把 CONFIRMED 连续段升为 `wiki_change` 并分配受众序号 |
 | `wiki_queue` | `scope_key`，`oldest_arrived_at`，`pending_count` | 待办与最老等待（B2） |
 | `wiki_generation` | `generation_id` PK，`scope_key`，`base_generation`，`revision`，`fact_watermark`，`state`（BUILDING/STAGED/VERIFIED/ACTIVE/ABANDONED），`manifest_sha256`，`created_at` | 代状态机 |
 | `wiki_retry` | `scope_key`，`generation_id`，`backoff_until`，`reason` | 失败退避（B2 末） |
@@ -144,15 +147,27 @@ IDLE ──(有积压 且 空闲边界满足)──▶ BUILDING ──(暂存完
 - 失败：该受众写 `backoff_until`（指数退避，上限 10 分钟），到期仍积压则重新入队。
 - 满载时只记录积压与最老等待，不抢前台。
 
-### 6.1 冻结边界为什么不能用 `MAX(受众序号)`
+### 6.1 冻结边界：按入站顺序提交，不用"登记完成顺序"
 
-入站顺序与登记顺序可以不一致：`f1`、`q`、`f2` 依次入站，但事实归类可能先完成 `f2`、后完成 `f1`。若问句是 `q`，`MAX(受众序号)` 会把 `f2` 夹进来。
+入站顺序与归类完成顺序可以不一致：`f1`、`q`、`f2` 依次入站，但归类可能先完成 `f2`、后完成 `f1`。
 
-规则：
-1. 受众序号按**登记完成顺序**递增（`seq`），登记时同事务写入 `event_key` 与 `alpha_inbound.global_seq`。
-2. `freeze()` 只推进到"第一个已登记但 `inbound_seq` 晚于问句"的变更之前；`through` 之前的序号必须连续无缺。
-3. 分页 `pendingFor()` 与页面取证再逐项应用同一入站边界（双保险），越界项不返回、不计入本问变动余额。
-4. 纯 `QUESTION` 也必须有入站位置（由 `AlphaLedger` 首接受时写），否则 `freeze()` 无法定界。
+- 若按**登记完成顺序**分配序号（f2=1、f1=2），对问句 `q` 只能在第 1 条前截断 → 把 `q` 之前已登记的 `f1` 一并丢掉，旧页会被误判为"完整"。
+- 若用 `MAX(受众序号)`，又会把 `f2` 夹进来。
+
+**采用"归类暂存 + 按入站连续提交"（Sol 建议的主路径）：**
+
+1. `register()` 只写 `wiki_classification`（`PENDING`），不分配受众序号。
+2. **提交器**（每受众一个，单线程）按 `alpha_inbound.global_seq` 顺序扫描该受众的入站事件：
+   - 队首事件已 `CONFIRMED` → 升为 `wiki_change`，分配下一个受众 `seq`，继续；
+   - 队首事件仍 `PENDING`（尚未归类完成）→ **停住**（head-of-line），后面的 `f2` 不得越过。
+   - 由此保证：受众 `seq` 的递增顺序 == 入站顺序，且已提交范围连续无缺。
+3. `freeze(audience, inboundEventKey)`：`through = ` 入站序 ≤ 问句的最大已提交 `seq`。此时 `(0, through]` 内全部事件都早于问句，既不漏 `f1`、也不夹 `f2`。
+4. **未确定缺口显式标记**：若问句之前仍有 `PENDING` 事件未提交，`FrozenSnapshot.undetermined = [{fromInbound, toInbound}]`（或 `gap=true` 的细分形式）。此时 3A 不得宣称"本问已完整"，只能按已提交范围作答，并在交付里标注"尚有未确定变更"。
+5. `pendingFor()` 仍按连续上下界分页；若调用方请求的区间跨过未提交段，返回 `undetermined` 标记而非静默跳过。
+6. 纯 `QUESTION` 也必须有入站位置（`AlphaLedger` 首接受时写），否则 `freeze()` 无法定界。
+
+**完整性判据**：只有"问句之前的入站事件全部已提交（无 PENDING）"时，才允许对该问作完整性判断；否则是"部分视图"。
+
 
 ## 7. 冻结与模型调用（B3）
 
@@ -251,4 +266,5 @@ interface InferenceSlot {
 - B5 四种拒绝保留原因与后台结果；阶段二渠道发送 `ERROR` 计数专用于渠道，不混用。
 
 仍需 3A 侧确认：
-- `freeze()` 的 `inboundEventKey` 在 MIXED 路由里的取得时机（应在登记 `fact_spans` 之后、进入路由之前）。
+- `freeze()` 的调用形状（Sol 已确认）：`wiki.freeze(audience, task.id())`，`task.id()` 即 `AlphaEvent.key(messageId)`。
+- MIXED 顺序：原文 DURABLE → `register()` 归类暂存 → 提交器推进 → `freeze()` → 路由。
