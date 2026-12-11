@@ -82,6 +82,7 @@ final class AlphaLedger implements AutoCloseable {
     try {
       executeScript(db, "/sql/alpha-ledger-init.sql");
       executeScript(db, "/sql/alpha-foreground-init.sql");
+      executeScript(db, "/sql/alpha-dreaming-init.sql");
       return new AlphaLedger(db);
     } catch (SQLException e) {
       try { db.close(); } catch (SQLException close) { e.addSuppressed(close); }
@@ -143,6 +144,7 @@ final class AlphaLedger implements AutoCloseable {
         """, key, event.chatType(), event.chatId(), event.replyId(),
         event.received().toString(), INGEST, Json.str(command));
       update("INSERT INTO foreground(event_id, attention) VALUES (?,?)", key, Json.str(attention));
+      recordInbound(key, event.received());
     });
   }
 
@@ -158,7 +160,57 @@ final class AlphaLedger implements AutoCloseable {
           """, control.key(), event.chatType(), event.chatId(), event.received().toString(),
           control.path(), Json.str(control.request()), state, Json.str(details));
       update("INSERT INTO control_identity VALUES (?,?)", control.key(), event.occurred().toString());
+      recordInbound(control.key(), event.received());
     });
+  }
+
+  /**
+   * 在首次接受入站帧时登记其全局顺序，重复投递保留原序号。
+   * @param key 稳定事件键
+   * @param received 适配器接收时间
+   * @return 该事件首次接受的全局自增序号
+   */
+  long recordInbound(String key, java.time.Instant received) throws SQLException {
+    update("INSERT OR IGNORE INTO alpha_inbound(event_key, received_at) VALUES (?,?)",
+        key, received.toString());
+    try (var statement = db.prepareStatement(
+        "SELECT global_seq FROM alpha_inbound WHERE event_key=?")) {
+      statement.setString(1, key);
+      try (var rows = statement.executeQuery()) {
+        if (!rows.next()) throw new SQLException("inbound");
+        return rows.getLong(1);
+      }
+    }
+  }
+
+  /** 读取首次接受入站顺序，尚未登记时返回 {@code null}。 */
+  Long inboundSeq(String key) throws SQLException {
+    try (var statement = db.prepareStatement(
+        "SELECT global_seq FROM alpha_inbound WHERE event_key=?")) {
+      statement.setString(1, key);
+      try (var rows = statement.executeQuery()) {
+        return rows.next() ? rows.getLong(1) : null;
+      }
+    }
+  }
+
+  /** 以 insert-if-absent 保存 3A/3B 共用的稳定归类标签。 */
+  void classify(String eventId, String classification, String factSpans) throws SQLException {
+    update("""
+        INSERT OR IGNORE INTO alpha_classification(event_id, classification, fact_spans)
+        VALUES (?,?,?)
+        """, eventId, classification, factSpans);
+  }
+
+  /** 读取已确认的归类标签，尚未归类时返回 {@code null}。 */
+  String classification(String eventId) throws SQLException {
+    try (var statement = db.prepareStatement(
+        "SELECT classification FROM alpha_classification WHERE event_id=?")) {
+      statement.setString(1, eventId);
+      try (var rows = statement.executeQuery()) {
+        return rows.next() ? rows.getString(1) : null;
+      }
+    }
   }
 
   /** 比较控制事件来源时间，保留接收时间随重投变化的契约。 */

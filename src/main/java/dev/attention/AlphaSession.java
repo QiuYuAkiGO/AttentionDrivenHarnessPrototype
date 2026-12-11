@@ -76,6 +76,7 @@ final class AlphaSession {
   private final AlphaMemory memory;
   private final AlphaLedger.Binding binding;
   private final AlphaForeground foreground;
+  private final AlphaDreaming dreaming;
   private boolean needsHandshake;
 
   /** 核对 Memory 与本地身份绑定，再恢复本地待写项的对账资格。 */
@@ -97,6 +98,8 @@ final class AlphaSession {
     }
     ledger.resetPendingSchedule();
     foreground = new AlphaForeground(config, ledger, memory, binding, model);
+    dreaming = new AlphaDreaming(config, ledger, memory, model, binding.stream());
+    foreground.backgroundGate(dreaming::wireBusy);
     foreground.noteChange(health.head());
   }
 
@@ -158,6 +161,7 @@ final class AlphaSession {
         var entry = ledger.nextPending(config);
         if (entry != null) reconcile(entry);
         foreground.tick();
+        dreaming.tick(foreground.idle());
       }
     } finally {
       reader.interrupt();
@@ -216,6 +220,7 @@ final class AlphaSession {
         case "next_send" -> foreground.nextSend(frame);
         case "send_result" -> foreground.sendResult(frame);
         case "grant", "revoke", "correct" -> control(frame, AlphaEvent.text(frame, "op"));
+        case "wiki_status" -> dreaming.status(frame);
         default -> invalid("op");
       };
     } catch (AlphaEvent.InvalidInput e) {
@@ -246,6 +251,8 @@ final class AlphaSession {
     // 先提交原始身份和冻结请求，进程在 HTTP 调用前后中断都能恢复对账。
     ledger.insert(key, event, event.ingest(config, reference), attention);
     foreground.preempt();
+    dreaming.preempt();
+    dreaming.onMessageAccepted(event, key);
     post(ledger.find(key));
     return ledger.find(key).result("receive");
   }
@@ -265,6 +272,8 @@ final class AlphaSession {
     }
     ledger.insert(control);
     if (control.refusal() == null) {
+      dreaming.preempt();
+      dreaming.onControlAccepted(control);
       if (!operation.equals("grant")) foreground.invalidate();
       post(ledger.find(key));
     }
@@ -324,6 +333,7 @@ final class AlphaSession {
   /** 确认持久回执，并把权限与修订的水位传给后续前台读取。 */
   private void complete(AlphaLedger.Entry entry, ObjectNode receipt) throws SQLException {
     ledger.complete(entry.key(), "DURABLE", receipt);
+    dreaming.onDurable(ledger.find(entry.key()));
     if (entry.key().startsWith("cmd:")) foreground.noteChange(receipt.path("seq").longValue());
   }
 
