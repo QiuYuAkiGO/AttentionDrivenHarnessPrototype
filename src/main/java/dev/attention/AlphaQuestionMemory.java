@@ -63,7 +63,8 @@ final class AlphaQuestionMemory {
       case SOURCE -> sourceCalls;
       case DELTA -> deltaCalls;
     }, Integer.MAX_VALUE);
-    var targets = refs.stream().map(ref -> exact ? ref.json() : Json.obj("record_id", ref.id())).toList();
+    var targets = exact ? refs.stream().map(AlphaEvidence.Ref::json).toList()
+        : refs.stream().map(AlphaEvidence.Ref::id).distinct().map(id -> Json.obj("record_id", id)).toList();
     var reply = memory.read(Json.obj("context", context, "kind", "HISTORY", "use", "CITE",
         "as_of_valid", asOf, "targets", targets, "start", start, "length", length));
     calls.add(Json.obj("kind", use.name(), "status", reply.status(), "targets", targets,
@@ -74,7 +75,10 @@ final class AlphaQuestionMemory {
     for (var item : items) {
       if (!AlphaEvidence.eligible(item, context.path("conversation_id").asText())) continue;
       var ref = AlphaEvidence.Ref.read(item.path("ref"));
-      if (wanted.contains(ref) && result.putIfAbsent(ref, item) != null) throw new Unavailable();
+      if (!wanted.contains(ref)) continue;
+      String body = item.path("text").textValue();
+      if (body.codePointCount(0, body.length()) > length || result.putIfAbsent(ref, item) != null)
+        throw new Unavailable();
     }
     return result;
   }
