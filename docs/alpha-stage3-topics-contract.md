@@ -15,7 +15,7 @@
 
 `current(audience)` 返回 ABSENT（从未发布）、EMPTY（已处理到水位，范围内没有可发布事实）或 PUBLISHED（完整的不可变清单）。读取时固定一代；后续读取不混用两代的文件。EMPTY 是可恢复的发布结果，有代和水位，但没有索引文件，也不向 Memory 发送空 source_refs。生成中的资料不从 current 返回。
 
-消息首次归类后，以阶段一的稳定事件键保存 classification（FACT、QUESTION 或 MIXED）。MIXED 的 fact_spans 用原文 Unicode 码点的零基半开区间 [start,end) 标出本条新增陈述；区间非空、有序、互不重叠且落在原文内。引用始终指向整条原文。3A 负责此归类。3B 的登记接口按事件键及变更身份去重，并在同一事务内为受影响受众登记变更；MIXED 在本条问题进入路由前完成登记。
+阶段三以阶段一的稳定事件键保存首次确认的 `classification`，取 `FACT`、`QUESTION`、`MIXED` 或 `TASK`。纯执行请求归为 TASK，交由阶段二前台执行。TASK 和 QUESTION 完成归类后都可推进已确认的入站前缀，事实变更数与事实水位保持原值。MIXED 的 fact_spans 用原文 Unicode 码点的零基半开区间 [start,end) 标出本条新增陈述；区间非空、有序、互不重叠且落在原文内。引用始终指向整条原文。3A 负责此归类。3B 的登记接口按事件键及变更身份去重，并在同一事务内为受影响受众登记变更；MIXED 在本条问题进入路由前完成登记。
 
 读侧用 `pendingFor(audience,after_watermark,through_watermark)` 取得范围 (after,through] 内已登记的变更元数据，按本受众序号升序分页。每项含序号、来源或失效目标的精确 ref、该修订的原文字数（未知为 null）、受信关联标识；无关联时可以为空。分页固定上界，计入本问的变动与未读余额均可追溯。该接口不返回正文，也不发起 Memory 搜索。3B 持久化此日志，3A 只通过共享接口取得已知引用和判断缺口所需的元数据。
 
