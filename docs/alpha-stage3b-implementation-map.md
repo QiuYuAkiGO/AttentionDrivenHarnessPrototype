@@ -248,15 +248,17 @@ interface InferenceSlot {
 
 名单外受众只返回阶段一的 `ignored`；查询不制造事实、不触发整理。
 
-## 14. 测试钩子（先于生产代码，按《项目守则》第 6 条）
+## 14. 黑盒可测性（按测试子 2026-12-11 的约定，不设内部钩子）
 
-实现方需要提供、测试方需要使用的三样：
+测试只走正式出入口：`java -jar … alpha --config <file>` + JSONL `receive / progress / grant / correct / wiki_status`，Memory v2 与云模型由**回环假服务**顶替，产物落在契约约定的 `wiki/<scope_key>/<generation_id>/`。**不加任何测试开关、不注入 Clock、不耦合 `WikiBoundary` 内部签名。**
 
-测试一律从正式入口走（`AlphaEvent` 入站 → 正式 receive → 正式模型/Memory 端点），不为测试加开关。
+由此对生产代码的硬要求（都是正式能力，不是为测试加的）：
 
-1. `Clock` 注入：墙钟与单调钟分开，测试可 `advance(60s)` 而不真等。
-2. `FakeMemory`：实现 `/v2/candidates`、receipts、`/v2/read` 三类端点，可编排"响应丢失""基准前进""依据撤权""字节差 1"四类故障。
-3. `FakeModel`：按 `operation` 返回固定 `notes`/`pages`，可编排"漏回 pages""refs 不属于本批""空页但仍有有效事实"。
+1. **端点可配置**：Memory base URL、候选/回执路径、模型端点与采样参数全部走 `AlphaConfig`，与阶段二同一套配置键；测试把 URL 指到回环即可。
+2. **触发可被积压驱动**：`pending ≥ 32` 时在**下一个真正空闲边界**立即就绪，不必等满 60 秒；`<32` 且未满 60 秒不得抢跑。测试用前一条，不需要可控时钟。
+3. **状态可观察**：`wiki_status` 返回 `state/generation_id/revision/fact_watermark/pending_count/oldest_pending_ms/worker_state`，测试据此断言，不读内部字段。
+4. **失败可观察**：`wiki_reject` 的原因写入 `wiki_status` 或日志中的结构化行（正式路径已有 trace 机制），供黑盒断言"四类拒绝"。
+5. **时钟纪律**：`oldest_pending_ms` 与 60 秒判定用单调钟，`arrived_at` 用墙钟；重启后恢复积压年龄依赖持久化的首到时刻。
 
 ## 15. 与 3A / #7 的对接
 
