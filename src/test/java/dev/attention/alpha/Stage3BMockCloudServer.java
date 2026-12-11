@@ -1,0 +1,342 @@
+package dev.attention.alpha;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+
+/**
+ * 阶段 3B 专用回环 OpenAI 兼容模型桩，支持 {@code score_batch}、{@code dream_analyze}、
+ * {@code dream_organize} 与 {@code execute}，并可按操作名阻塞门栓以验证单推理槽与前台抢占让出。
+ */
+final class Stage3BMockCloudServer implements AutoCloseable {
+
+    private static final ObjectMapper MAPPER = AlphaProcessHarness.MAPPER;
+
+    /**
+     * 记录发往模型端点的单次 HTTP 请求快照。
+     *
+     * @param rawBody   原始请求体文本
+     * @param body      解析后的 JSON 请求体
+     * @param operation 后缀载荷中的 {@code operation}
+     * @param payload   解析后的后缀协议载荷
+     */
+    record RecordedModelCall(String rawBody, JsonNode body, String operation, JsonNode payload) {}
+
+    /**
+     * 预设归类规则。
+     *
+     * @param classification {@code FACT}、{@code QUESTION} 或 {@code MIXED}
+     * @param factSpans      {@code MIXED} 零基半开码点区间
+     */
+    record ClassificationRule(String classification, List<int[]> factSpans) {}
+
+    private final HttpServer server;
+    private final List<RecordedModelCall> calls = new CopyOnWriteArrayList<>();
+    private final AtomicInteger inFlight = new AtomicInteger(0);
+    private final AtomicInteger maxConcurrent = new AtomicInteger(0);
+
+    private final Map<String, ClassificationRule> classificationBySubstr = new ConcurrentHashMap<>();
+    private final Map<String, Queue<String>> scriptedByOperation = new ConcurrentHashMap<>();
+    private final Map<String, Function<JsonNode, String>> dynamicHandlers = new ConcurrentHashMap<>();
+
+    private volatile String heldOperation;
+    private volatile CountDownLatch heldEnteredLatch;
+    private volatile CountDownLatch heldReleaseLatch;
+    private final AtomicInteger heldCount = new AtomicInteger(0);
+
+    /**
+     * 启动绑定到回环随机端口的阶段 3B 模拟模型服务器。
+     *
+     * @throws IOException 端口绑定失败时抛出
+     */
+    Stage3BMockCloudServer() throws IOException {
+        this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 32);
+        this.server.setExecutor(Executors.newCachedThreadPool());
+        this.server.createContext("/chat/completions", this::handleChatCompletions);
+        this.server.start();
+    }
+
+    String url() {
+        return "http://127.0.0.1:" + server.getAddress().getPort() + "/chat/completions";
+    }
+
+    void setClassification(String needle, String classification, List<int[]> factSpans) {
+        classificationBySubstr.put(needle, new ClassificationRule(classification, factSpans));
+    }
+
+    void enqueueRawResponse(String operation, String content) {
+        scriptedByOperation.computeIfAbsent(operation, k -> new ConcurrentLinkedQueue<>()).add(content);
+    }
+
+    void setHandler(String operation, Function<JsonNode, String> handler) {
+        dynamicHandlers.put(operation, handler);
+    }
+
+    /**
+     * 配置门栓以阻塞首次命中指定 {@code operation} 的模型调用（例如 {@code execute} 或 {@code dream_analyze}）。
+     *
+     * @param operation    目标操作名
+     * @param enteredLatch 进入该调用时触发的门栓
+     * @param releaseLatch 释放该调用的门栓
+     */
+    void holdFirstOperation(String operation, CountDownLatch enteredLatch, CountDownLatch releaseLatch) {
+        this.heldOperation = operation;
+        this.heldEnteredLatch = enteredLatch;
+        this.heldReleaseLatch = releaseLatch;
+        this.heldCount.set(0);
+    }
+
+    List<RecordedModelCall> calls() {
+        return List.copyOf(calls);
+    }
+
+    List<RecordedModelCall> callsFor(String operation) {
+        return calls.stream().filter(c -> operation.equals(c.operation())).toList();
+    }
+
+    int maxConcurrentCalls() {
+        return maxConcurrent.get();
+    }
+
+    private void handleChatCompletions(HttpExchange exchange) throws IOException {
+        int current = inFlight.incrementAndGet();
+        // 原子记录在途最大并发数，验证前后台共用全局单推理槽。
+        maxConcurrent.accumulateAndGet(current, Math::max);
+        try {
+            String raw = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            JsonNode body = MAPPER.readTree(raw);
+            JsonNode payload = findOperationPayload(body.path("messages"));
+            String operation = payload.path("operation").asText("unknown");
+            calls.add(new RecordedModelCall(raw, body, operation, payload));
+
+            if (operation.equals(heldOperation) && heldCount.incrementAndGet() == 1 && heldReleaseLatch != null) {
+                if (heldEnteredLatch != null) {
+                    heldEnteredLatch.countDown();
+                }
+                heldReleaseLatch.await(12, TimeUnit.SECONDS);
+            }
+
+            String assistantContent;
+            Queue<String> queue = scriptedByOperation.get(operation);
+            String scripted = queue == null ? null : queue.poll();
+            if (scripted != null) {
+                assistantContent = scripted;
+            } else if (dynamicHandlers.containsKey(operation)) {
+                assistantContent = dynamicHandlers.get(operation).apply(payload);
+            } else {
+                assistantContent = defaultResponseFor(operation, payload);
+            }
+
+            if (body.path("stream").asBoolean(false)) {
+                sendStreamResponse(exchange, assistantContent);
+            } else {
+                sendJsonResponse(exchange, assistantContent);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            inFlight.decrementAndGet();
+            exchange.close();
+        }
+    }
+
+    private String defaultResponseFor(String operation, JsonNode payload) {
+        return switch (operation) {
+            case "score_batch" -> buildScoreBatch(payload.path("input"));
+            case "dream_analyze" -> buildDreamAnalyze(payload);
+            case "dream_organize" -> buildDreamOrganize(payload);
+            default -> buildExecute(payload);
+        };
+    }
+
+    private String buildScoreBatch(JsonNode input) {
+        ObjectNode root = MAPPER.createObjectNode();
+        ArrayNode items = root.putArray("items");
+        JsonNode events = input.path("events");
+        if (events.isArray()) {
+            for (JsonNode ev : events) {
+                String id = ev.path("id").asText("");
+                String content = ev.path("content").asText(ev.toString());
+                ClassificationRule rule = matchRule(id, content);
+                ObjectNode item = items.addObject();
+                item.put("id", id);
+                item.put("score", 85);
+                item.put("validMinutes", 10);
+                item.put("classification", rule.classification());
+                if ("MIXED".equals(rule.classification())) {
+                    ArrayNode spans = item.putArray("fact_spans");
+                    for (int[] sp : rule.factSpans()) {
+                        ArrayNode pair = spans.addArray();
+                        pair.add(sp[0]);
+                        pair.add(sp[1]);
+                    }
+                }
+            }
+        }
+        return root.toString();
+    }
+
+    private ClassificationRule matchRule(String id, String content) {
+        for (Map.Entry<String, ClassificationRule> e : classificationBySubstr.entrySet()) {
+            if (id.contains(e.getKey()) || content.contains(e.getKey())) {
+                return e.getValue();
+            }
+        }
+        if (content.contains("?") || content.contains("？")) {
+            return new ClassificationRule("QUESTION", List.of());
+        }
+        return new ClassificationRule("FACT", List.of());
+    }
+
+    private String buildDreamAnalyze(JsonNode payload) {
+        ObjectNode root = MAPPER.createObjectNode();
+        ArrayNode notes = root.putArray("notes");
+        ArrayNode refs = collectRecordRefs(payload.path("input"));
+        if (!refs.isEmpty()) {
+            ObjectNode note = notes.addObject();
+            note.put("text", "本批已核验事实摘要");
+            note.set("refs", refs);
+        }
+        return root.toString();
+    }
+
+    private String buildDreamOrganize(JsonNode payload) {
+        ObjectNode root = MAPPER.createObjectNode();
+        ArrayNode pages = root.putArray("pages");
+        ArrayNode refs = collectRecordRefs(payload.path("input"));
+        if (!refs.isEmpty()) {
+            ObjectNode page = pages.addObject();
+            page.put("name", "ops-notes");
+            page.put("title", "运维记录");
+            page.put("description", "记录本受众已确认的运维与日程事实");
+            ArrayNode facts = page.putArray("facts");
+            ObjectNode f = facts.addObject();
+            f.put("text", "本批已核验事实汇总");
+            f.set("refs", refs);
+            page.putArray("links");
+        }
+        return root.toString();
+    }
+
+    private String buildExecute(JsonNode payload) {
+        ObjectNode root = MAPPER.createObjectNode();
+        root.put("action", "reply");
+        root.put("reply", "前台已处理完成");
+        root.put("content", "前台已处理完成");
+        root.set("source_refs", collectRecordRefs(payload.path("input")));
+        return root.toString();
+    }
+
+    private ArrayNode collectRecordRefs(JsonNode node) {
+        ArrayNode out = MAPPER.createArrayNode();
+        collectRecursive(node, out);
+        return out;
+    }
+
+    private void collectRecursive(JsonNode node, ArrayNode out) {
+        if (node == null || node.isNull()) {
+            return;
+        }
+        if (node.isObject()) {
+            if (node.has("record_id") && node.has("revision") && node.get("record_id").isTextual()) {
+                String rid = node.get("record_id").asText();
+                long rev = node.get("revision").asLong(1L);
+                boolean dup = false;
+                for (JsonNode ex : out) {
+                    if (rid.equals(ex.path("record_id").asText()) && rev == ex.path("revision").asLong()) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (!dup) {
+                    ObjectNode r = out.addObject();
+                    r.put("record_id", rid);
+                    r.put("revision", rev);
+                }
+            }
+            node.fields().forEachRemaining(e -> collectRecursive(e.getValue(), out));
+        } else if (node.isArray()) {
+            for (JsonNode child : node) {
+                collectRecursive(child, out);
+            }
+        }
+    }
+
+    private static JsonNode findOperationPayload(JsonNode messages) {
+        if (messages == null || !messages.isArray()) {
+            return MAPPER.createObjectNode();
+        }
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            String content = messages.get(i).path("content").asText("");
+            try {
+                JsonNode parsed = MAPPER.readTree(content);
+                if (parsed.has("operation")) {
+                    return parsed;
+                }
+            } catch (IOException ignored) {
+                // 非 JSON 消息跳过。
+            }
+        }
+        return MAPPER.createObjectNode();
+    }
+
+    private static void sendJsonResponse(HttpExchange exchange, String assistantContent) throws IOException {
+        ObjectNode resp = MAPPER.createObjectNode();
+        resp.put("id", "chatcmpl-stage3b");
+        resp.put("object", "chat.completion");
+        ArrayNode choices = resp.putArray("choices");
+        ObjectNode choice = choices.addObject();
+        choice.put("index", 0);
+        ObjectNode msg = choice.putObject("message");
+        msg.put("role", "assistant");
+        msg.put("content", assistantContent);
+        choice.put("finish_reason", "stop");
+        byte[] bytes = resp.toString().getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(200, bytes.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(bytes);
+        }
+    }
+
+    private static void sendStreamResponse(HttpExchange exchange, String assistantContent) throws IOException {
+        ObjectNode chunk = MAPPER.createObjectNode();
+        chunk.put("id", "chatcmpl-stage3b-stream");
+        chunk.put("object", "chat.completion.chunk");
+        ArrayNode choices = chunk.putArray("choices");
+        ObjectNode choice = choices.addObject();
+        choice.put("index", 0);
+        choice.putObject("delta").put("content", assistantContent);
+        String sse = "data: " + chunk + "\n\ndata: [DONE]\n\n";
+        byte[] bytes = sse.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+        exchange.sendResponseHeaders(200, bytes.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(bytes);
+        }
+    }
+
+    @Override
+    public void close() {
+        server.stop(0);
+    }
+}
