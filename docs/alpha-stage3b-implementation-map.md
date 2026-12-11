@@ -105,7 +105,7 @@ interface WikiBoundary {
 | `wiki_audience` | `scope_key` PK，`character_id/stream_id/conversation_id`，`fact_watermark`，`revision`，`active_generation`，`worker_state`，`first_seen_at` | 受众与活动指针 |
 | `wiki_change` | `scope_key`，`seq`，`event_key`，`kind`（SOURCE/INVALIDATION），`record_id`，`record_rev`，`target_id`，`target_rev`，`codepoints`，`correlation`，`arrived_at`，`consumed_gen` | 事实变更日志（B1） |
 | `alpha_inbound` | `global_seq` INTEGER PK AUTOINCREMENT，`event_key` UNIQUE，`received_at` | **由 `AlphaLedger` 首次接受入站时写入**（消息与控制命令都写），不等到 `register()`；入站顺序的唯一权威 |
-| `wiki_classification` | `event_key` PK，`scope_key`，`spans_json`，`record_id`，`record_rev`，`kind`，`target_id`，`target_rev`，`status`（PENDING/CONFIRMED），`classified_at` | 归类结果暂存；提交器按入站顺序把 CONFIRMED 连续段升为 `wiki_change` 并分配受众序号 |
+| `alpha_classification` | `event_id` PK，`classification`（FACT/MIXED/QUESTION），`fact_spans` | **3A 与 3B 共用的唯一标签源**（2026-12-11 与 Sol 约定）：先到者写、行不可变、insert-if-absent；`event_id` = `AlphaEvent.key(messageId)` |
 | `wiki_queue` | `scope_key`，`oldest_arrived_at`，`pending_count` | 待办与最老等待（B2） |
 | `wiki_generation` | `generation_id` PK，`scope_key`，`base_generation`，`revision`，`fact_watermark`，`state`（BUILDING/STAGED/VERIFIED/ACTIVE/ABANDONED），`manifest_sha256`，`created_at` | 代状态机 |
 | `wiki_retry` | `scope_key`，`generation_id`，`backoff_until`，`reason` | 失败退避（B2 末） |
@@ -157,7 +157,7 @@ IDLE ──(有积压 且 空闲边界满足)──▶ BUILDING ──(暂存完
 
 **采用"归类暂存 + 按入站连续提交"（Sol 建议的主路径）：**
 
-1. `register()` 只写 `wiki_classification`（`PENDING`），不分配受众序号。
+1. `register()` 只写 `alpha_classification`（与 3A 共用的唯一标签源，行不可变），不分配受众序号；未确认的事件即"尚无标签行"。
 2. **提交器**（每受众一个，单线程）按 `alpha_inbound.global_seq` 顺序扫描该受众的入站事件：
    - 队首事件已 `CONFIRMED` → 升为 `wiki_change`，分配下一个受众 `seq`，继续；
    - 队首事件仍 `PENDING`（尚未归类完成）→ **停住**（head-of-line），后面的 `f2` 不得越过。
