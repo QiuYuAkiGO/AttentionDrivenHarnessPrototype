@@ -355,18 +355,19 @@ final class AlphaForeground implements AutoCloseable {
   private void executeQuestion(Task task) throws SQLException {
     var input = questionState.freeze(task);
     if (input == null || "MIXED".equals(task.classification()) && !input.allowed().containsKey(own(task))) {
-      store.saveRoute(task.id(), AlphaQuestion.retryable());
+      if (store.route(task.id()) == null) store.saveRoute(task.id(), AlphaQuestion.retryable());
       delay();
       return;
     }
     var asOf = Instant.parse(task.request().path("occurred_at").asText());
     var context = context(task);
-    var read = new AlphaQuestionMemory(memory, stream, context, asOf, knownSeq, config.recallProfile(), store.route(task.id()));
+    var prior = store.route(task.id());
+    var read = new AlphaQuestionMemory(memory, stream, context, asOf, knownSeq, config.recallProfile(), prior);
     var target = Json.obj("eventId", task.id(), "type", task.type(),
         "committedCount", task.count(), "text", task.request().path("content"));
     var question = new AlphaQuestion(read, model, target,
         Json.obj("conversation_id", task.audience()), input, store.reserveDeltas(task.id(), input.pending()),
-        config.maxScoreAttempts(), retrievalMode);
+        config.maxScoreAttempts(), retrievalMode, prior);
     store.state(task.id(), "RUNNING");
     setFocus(task.id());
     running = new Run(model.submit(question::run), task, null, null, Set.of(), Set.of(), read);
