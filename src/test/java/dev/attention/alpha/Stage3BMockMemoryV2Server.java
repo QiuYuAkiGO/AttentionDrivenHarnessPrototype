@@ -123,6 +123,9 @@ final class Stage3BMockMemoryV2Server implements AutoCloseable {
     private final Map<String, String> tamperedReadbackByTopic = new ConcurrentHashMap<>();
     private volatile CountDownLatch holdAfterIndexCandidateDurableEntered;
     private volatile CountDownLatch holdAfterIndexCandidateDurableRelease;
+    private volatile boolean enforceMaxReadLength16384;
+    private volatile int shortReadMinStart = -1;
+    private volatile int shortReadMaxCodepoints = Integer.MAX_VALUE;
 
     /**
      * 启动绑定到回环随机端口的阶段 3B 模拟 Memory v2 服务器。
@@ -193,6 +196,26 @@ final class Stage3BMockMemoryV2Server implements AutoCloseable {
     void holdAfterIndexCandidateDurable(CountDownLatch entered, CountDownLatch release) {
         this.holdAfterIndexCandidateDurableEntered = entered;
         this.holdAfterIndexCandidateDurableRelease = release;
+    }
+
+    /**
+     * 开启后严格按 0358280 OpenAPI 拒绝 {@code length < 1 || length > 16384} 的 {@code /v2/read} 请求。
+     *
+     * @param enforce 是否严格校验单窗长度上限
+     */
+    void setEnforceMaxReadLength16384(boolean enforce) {
+        this.enforceMaxReadLength16384 = enforce;
+    }
+
+    /**
+     * 当 {@code /v2/read} 请求的 {@code start >= minStart} 时，故意返回少于请求长度的截断正文以制造短读反例。
+     *
+     * @param minStart      触发短读的最小起始码点偏移
+     * @param maxCodepoints 最多返回的码点数
+     */
+    void injectShortReadAfterStart(int minStart, int maxCodepoints) {
+        this.shortReadMinStart = minStart;
+        this.shortReadMaxCodepoints = maxCodepoints;
     }
 
     List<RecordedHttp> candidateRequests() {
@@ -420,6 +443,13 @@ final class Stage3BMockMemoryV2Server implements AutoCloseable {
                 : (window.isObject() ? window.path("start").asInt(0) : 0);
         int winLen = req.has("length") ? req.path("length").asInt(16_384)
                 : (window.isObject() ? window.path("length").asInt(16_384) : 16_384);
+        if (enforceMaxReadLength16384 && (winLen < 1 || winLen > 16_384)) {
+            sendJson(ex, 400, "{\"code\":\"INVALID_INPUT\",\"field\":\"length\"}");
+            return;
+        }
+        int effectiveLen = (shortReadMinStart >= 0 && winStart >= shortReadMinStart)
+                ? Math.min(winLen, shortReadMaxCodepoints)
+                : winLen;
 
         ObjectNode resp = MAPPER.createObjectNode();
         resp.put("stream_id", streamId);
@@ -477,7 +507,7 @@ final class Stage3BMockMemoryV2Server implements AutoCloseable {
             item.put("kind", rec.kind);
             item.put("basis", rec.basis);
             item.put("view", "L1");
-            item.put("text", sliceByCodepoints(effectiveContent, winStart, winLen));
+            item.put("text", sliceByCodepoints(effectiveContent, winStart, effectiveLen));
             item.put("occurred_at", rec.occurredAt);
             item.put("speaker", rec.speaker);
             item.put("source_venue", rec.sourceVenue);
