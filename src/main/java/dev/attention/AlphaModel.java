@@ -68,8 +68,9 @@ final class AlphaModel implements AutoCloseable {
   /** 组装固定的共同现场和特定步骤指令。 */
   private static List<ObjectNode> messages(String operation, ObjectNode context, ObjectNode input,
       String instructions) {
+    // JSON 模式要求消息中明确写出 JSON，不能依赖业务输入恰好包含该字样。
     return List.of(
-        Json.obj("role", "system", "content", Requests.MAIN_PERSONA),
+        Json.obj("role", "system", "content", Requests.MAIN_PERSONA + "\n只返回一个完整的 JSON 对象。"),
         Json.obj("role", "user", "content", Json.str(context)),
         Json.obj("role", "user", "content", Json.str(Json.obj("operation", operation, "instructions",
             instructions, "input", input))));
