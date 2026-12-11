@@ -8,7 +8,7 @@
 
 3B 是"按受众记事实水位 → 空闲时成批整理 → 写暂存 Markdown 与 Memory 候选 → 双份回读 → 本地事务切换指针"的后台子系统；前台随时可抢占，进程随时可中断，恢复后只有 `ABSENT / EMPTY / PUBLISHED` 三种可观察状态。
 
-## 1. 新增类型（`dev.attention.wiki` 包）
+## 1. 新增类型（直接放 `dev.attention`，与 `AlphaEvidence.Ref` 同包复用，不新开子包）
 
 ```java
 record Audience(String characterId, String streamId, String conversationId) {}
@@ -35,9 +35,11 @@ record CurrentSnapshot(SnapshotState state, String generationId, String baseGene
 
 record PendingPage(List<ChangeEntry> entries, Long nextCursor, long throughWatermark) {}
 
-record FrozenSnapshot(CurrentSnapshot snapshot, long throughWatermark, long inboundSeq) {}
-// 按"问句在持久入站顺序中的位置"冻结：throughWatermark 只含该位置之前已登记的变更，
-// 不取活动代水位、也不取当时的全局最大序号。
+record FrozenSnapshot(CurrentSnapshot snapshot, long throughWatermark, long inboundSeq, boolean gap) {}
+// 按"问句在持久入站顺序中的位置"冻结。throughWatermark 是**连续前缀边界**：
+// 只有当 (0, w] 内每个已登记变更的入站位置都 ≤ 问句入站位置时，w 才可推进；
+// 遇到第一个"已登记但入站位置晚于问句"的变更即停（见 §6.1 的 f1/q/f2 例子）。
+// gap=true 表示范围内的旧代已被清理、无法按上界取到旧代，读侧按缺口处理。
 
 record FactSpan(int start, int end) {}                            // Unicode 码点，零基半开
 
@@ -67,7 +69,7 @@ interface WikiBoundary {
   CurrentSnapshot current(Audience audience);
 
   /** 读侧：按问句的持久入站位置冻结水位并取同一代快照（一次调用，避免"先取水位再取代"的漏读/误纳）。
-   *  inboundEventKey = AlphaEvent.key(问句 messageId)，须已在 alpha_inbound 登记。 */
+   *  inboundEventKey = AlphaEvent.key(问句 messageId)，须已在 alpha_inbound 登记（入站首接受时由 AlphaLedger 落盘）。 */
   FrozenSnapshot freeze(Audience audience, String inboundEventKey);
 
   /** 读侧：取 (after, through] 内已登记的变更元数据，按本受众序号升序分页，不返回正文。 */
@@ -99,7 +101,7 @@ interface WikiBoundary {
 | --- | --- | --- |
 | `wiki_audience` | `scope_key` PK，`character_id/stream_id/conversation_id`，`fact_watermark`，`revision`，`active_generation`，`worker_state`，`first_seen_at` | 受众与活动指针 |
 | `wiki_change` | `scope_key`，`seq`，`event_key`，`kind`（SOURCE/INVALIDATION），`record_id`，`record_rev`，`target_id`，`target_rev`，`codepoints`，`correlation`，`arrived_at`，`consumed_gen` | 事实变更日志（B1） |
-| `alpha_inbound` | `global_seq` INTEGER PK AUTOINCREMENT，`event_key` UNIQUE | 持久入站顺序，供 `freeze()` 按问句位置截断 |
+| `alpha_inbound` | `global_seq` INTEGER PK AUTOINCREMENT，`event_key` UNIQUE，`received_at` | **由 `AlphaLedger` 首次接受入站时写入**（消息与控制命令都写），不等到 `register()` 分配序号；`freeze()` 的唯一定界依据 |
 | `wiki_queue` | `scope_key`，`oldest_arrived_at`，`pending_count` | 待办与最老等待（B2） |
 | `wiki_generation` | `generation_id` PK，`scope_key`，`base_generation`，`revision`，`fact_watermark`，`state`（BUILDING/STAGED/VERIFIED/ACTIVE/ABANDONED），`manifest_sha256`，`created_at` | 代状态机 |
 | `wiki_retry` | `scope_key`，`generation_id`，`backoff_until`，`reason` | 失败退避（B2 末） |
@@ -136,11 +138,21 @@ IDLE ──(有积压 且 空闲边界满足)──▶ BUILDING ──(暂存完
   或 (前台槽真正空闲 && (pending_count ≥ 32 || oldest_pending_ms ≥ 600_000))
 ```
 
-- 就绪队列按 `oldest_arrived_at` 升序，同刻按**规范会话 ID**（`character_id` + LF + `stream_id` + LF + `conversation_id`）的 ASCII 升序。
+- 就绪队列按 `oldest_arrived_at` 升序，同刻按 **`AlphaEvent.conversation()` 产出的规范会话 ID** 的 ASCII 升序。
 - 每轮取一个受众的一个批次：最早连续至多 32 条变更；批次结束换下一个受众，剩余者重新到队尾。
 - 前台持续空闲时批次之间直接轮转，不重算 60 秒。
 - 失败：该受众写 `backoff_until`（指数退避，上限 10 分钟），到期仍积压则重新入队。
 - 满载时只记录积压与最老等待，不抢前台。
+
+### 6.1 冻结边界为什么不能用 `MAX(受众序号)`
+
+入站顺序与登记顺序可以不一致：`f1`、`q`、`f2` 依次入站，但事实归类可能先完成 `f2`、后完成 `f1`。若问句是 `q`，`MAX(受众序号)` 会把 `f2` 夹进来。
+
+规则：
+1. 受众序号按**登记完成顺序**递增（`seq`），登记时同事务写入 `event_key` 与 `alpha_inbound.global_seq`。
+2. `freeze()` 只推进到"第一个已登记但 `inbound_seq` 晚于问句"的变更之前；`through` 之前的序号必须连续无缺。
+3. 分页 `pendingFor()` 与页面取证再逐项应用同一入站边界（双保险），越界项不返回、不计入本问变动余额。
+4. 纯 `QUESTION` 也必须有入站位置（由 `AlphaLedger` 首接受时写），否则 `freeze()` 无法定界。
 
 ## 7. 冻结与模型调用（B3）
 
@@ -228,6 +240,7 @@ interface InferenceSlot {
 
 - 3A 的 MIXED 路由：先 `register()` 写事实与 `fact_spans`，再固定本问 `through_watermark`，然后才进路由。
 - 3A 的 `openPage` 用本文 `PageSnapshot.ref + sha256 + codepoints` 回读，不自行推导页集合。
+- **已发布代水位高于问句上界时**：`freeze()` 返回"水位 ≤ 上界的最近一代"（保留最近两代目录）；该代已被清理则返回 `gap=true`，3A 按缺口处理（不得用旧内容冒充新水位）。
 - #7 验收：从正式 receive 到生成、选页、交付的端到端；本文不改任何测试开关，全部走正式路径。
 
 ## 16. 待确认（交 3A / 测试方）
