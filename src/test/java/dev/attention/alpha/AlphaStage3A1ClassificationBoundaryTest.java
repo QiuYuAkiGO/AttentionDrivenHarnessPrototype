@@ -143,8 +143,10 @@ class AlphaStage3A1ClassificationBoundaryTest {
                         "归类返回非法格式时须触发模型协议重试，而不是静默放行");
                 assertEquals(1L, mem.ingestRequests().size(), "归类重试期间不得重复 POST /v2/ingest");
 
-                // 纯 QUESTION 纠错完成后不得推进事实待办计数。
+                // 纯 QUESTION 纠错完成后不得推进事实待办计数（显式核对 type=result 与字段存在，防止缺字段假绿）。
                 JsonNode status = harness.sendAndReadJson(wikiStatusJson("group", ALLOWED_GROUP_ID), TIMEOUT);
+                assertEquals("result", status.path("type").asText(), "wiki_status 必须返回 type=result");
+                assertTrue(status.has("pending_count"), "wiki_status 必须显式包含 pending_count 字段");
                 assertEquals(0, status.path("pending_count").asInt(), "纯 QUESTION 不得获得独立事实序号或待办计数");
 
                 harness.closeStdin();
@@ -207,6 +209,8 @@ class AlphaStage3A1ClassificationBoundaryTest {
                 assertEquals("send", send.path("type").asText(), "归类为 TASK 的普通请求应按原事件键执行并入队");
 
                 JsonNode status = harness.sendAndReadJson(wikiStatusJson("group", ALLOWED_GROUP_ID), TIMEOUT);
+                assertEquals("result", status.path("type").asText(), "wiki_status 必须返回 type=result");
+                assertTrue(status.has("pending_count"), "wiki_status 必须显式包含 pending_count 字段");
                 assertEquals(0, status.path("pending_count").asInt(), "纯 TASK 不得登记为事实或推进待办计数");
 
                 harness.closeStdin();

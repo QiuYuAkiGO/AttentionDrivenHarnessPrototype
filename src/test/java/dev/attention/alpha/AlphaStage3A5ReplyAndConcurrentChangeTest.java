@@ -49,8 +49,9 @@ class AlphaStage3A5ReplyAndConcurrentChangeTest {
                 pollProgress(harness, factAck.path("event_id").asText(),
                         n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(10));
 
-                // 模型尝试额外夹带一个不存在的伪造引用，验证出口仅保留经核验的真实一手原文 ref。
+                // 首次 execute 故意夹带伪造引用，验证 Harness 严格拒绝整次非法输出并触发重试；重试时返回合法一手原文 ref。
                 String bogusId = "a".repeat(64);
+                java.util.concurrent.atomic.AtomicBoolean injectedBogus = new java.util.concurrent.atomic.AtomicBoolean(false);
                 cloud.setHandler("execute", payload -> {
                     JsonNode target = payload.path("input").has("target")
                             ? payload.path("input").path("target")
@@ -58,10 +59,15 @@ class AlphaStage3A5ReplyAndConcurrentChangeTest {
                     String eventId = target.has("eventId")
                             ? target.path("eventId").asText()
                             : target.path("id").asText("");
+                    if (injectedBogus.compareAndSet(false, true)) {
+                        return "{\"eventId\":\"" + eventId + "\",\"kind\":\"notify\",\"index\":0,"
+                                + "\"value\":\"周六凌晨两点发版\",\"checkpoint\":\"notified\","
+                                + "\"source_refs\":[{\"record_id\":\"" + factRec + "\",\"revision\":1},"
+                                + "{\"record_id\":\"" + bogusId + "\",\"revision\":1}]}";
+                    }
                     return "{\"eventId\":\"" + eventId + "\",\"kind\":\"notify\",\"index\":0,"
                             + "\"value\":\"周六凌晨两点发版\",\"checkpoint\":\"notified\","
-                            + "\"source_refs\":[{\"record_id\":\"" + factRec + "\",\"revision\":1},"
-                            + "{\"record_id\":\"" + bogusId + "\",\"revision\":1}]}";
+                            + "\"source_refs\":[{\"record_id\":\"" + factRec + "\",\"revision\":1}]}";
                 });
 
                 String qEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
@@ -115,23 +121,29 @@ class AlphaStage3A5ReplyAndConcurrentChangeTest {
                 pollProgress(harness, factAck.path("event_id").asText(),
                         n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(10));
 
-                // 在 execute 阻塞期间由作者撤回该原文，再放行 execute 返回旧口令。
+                // 首次 execute 阻塞期间由作者撤回该原文，放行后返回旧口令；被入队前重核拦截重评估后返回无有效依据答复。
+                java.util.concurrent.atomic.AtomicBoolean emittedStale = new java.util.concurrent.atomic.AtomicBoolean(false);
                 cloud.setHandler("execute", payload -> {
-                    executeEntered.countDown();
-                    try {
-                        releaseExecute.await(10, TimeUnit.SECONDS);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
                     JsonNode target = payload.path("input").has("target")
                             ? payload.path("input").path("target")
                             : payload.path("input").path("focus");
                     String eventId = target.has("eventId")
                             ? target.path("eventId").asText()
                             : target.path("id").asText("");
+                    if (emittedStale.compareAndSet(false, true)) {
+                        executeEntered.countDown();
+                        try {
+                            releaseExecute.await(10, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return "{\"eventId\":\"" + eventId + "\",\"kind\":\"notify\",\"index\":0,"
+                                + "\"value\":\"临时口令是 RED-999\",\"checkpoint\":\"notified\","
+                                + "\"source_refs\":[{\"record_id\":\"" + factRec + "\",\"revision\":1}]}";
+                    }
                     return "{\"eventId\":\"" + eventId + "\",\"kind\":\"notify\",\"index\":0,"
-                            + "\"value\":\"临时口令是 RED-999\",\"checkpoint\":\"notified\","
-                            + "\"source_refs\":[{\"record_id\":\"" + factRec + "\",\"revision\":1}]}";
+                            + "\"value\":\"当前无有效依据可确认临时口令\",\"checkpoint\":\"notified\","
+                            + "\"source_refs\":[]}";
                 });
 
                 String qEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
