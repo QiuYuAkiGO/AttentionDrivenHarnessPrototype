@@ -170,17 +170,22 @@ final class Stage3BMockCloudServer implements AutoCloseable {
 
     private String buildScoreBatch(JsonNode input) {
         ObjectNode root = MAPPER.createObjectNode();
-        ArrayNode items = root.putArray("items");
-        JsonNode events = input.path("events");
-        if (events.isArray()) {
-            for (JsonNode ev : events) {
-                String id = ev.path("id").asText("");
-                String content = ev.path("content").asText(ev.toString());
+        ArrayNode scores = root.putArray("scores");
+        JsonNode candidates = input.has("candidates") ? input.path("candidates") : input.path("targets");
+        if (candidates.isArray()) {
+            for (JsonNode cand : candidates) {
+                String id = cand.has("eventId") ? cand.path("eventId").asText() : cand.path("id").asText("");
+                String content = cand.path("text").asText(cand.path("content").asText(cand.toString()));
                 ClassificationRule rule = matchRule(id, content);
-                ObjectNode item = items.addObject();
+                ObjectNode item = scores.addObject();
+                item.put("eventId", id);
                 item.put("id", id);
-                item.put("score", 85);
+                item.put("baseImportance", 85);
+                item.put("baseUrgency", 85);
+                item.put("importanceRatePerMin", 0.0);
+                item.put("urgencyRatePerMin", 0.0);
                 item.put("validMinutes", 10);
+                item.put("rationale", "mock-cloud-score");
                 item.put("classification", rule.classification());
                 if ("MIXED".equals(rule.classification())) {
                     ArrayNode spans = item.putArray("fact_spans");
@@ -238,12 +243,17 @@ final class Stage3BMockCloudServer implements AutoCloseable {
     }
 
     private String buildExecute(JsonNode payload) {
-        ObjectNode root = MAPPER.createObjectNode();
-        root.put("action", "reply");
-        root.put("reply", "前台已处理完成");
-        root.put("content", "前台已处理完成");
-        root.set("source_refs", collectRecordRefs(payload.path("input")));
-        return root.toString();
+        JsonNode input = payload.path("input");
+        JsonNode target = input.has("target") ? input.path("target") : input.path("focus");
+        String eventId = target.has("eventId") ? target.path("eventId").asText() : target.path("id").asText("");
+        ObjectNode out = MAPPER.createObjectNode();
+        out.put("eventId", eventId);
+        out.put("kind", "notify");
+        out.put("index", 0);
+        out.put("value", "前台已处理完成");
+        out.put("checkpoint", "notified");
+        out.set("source_refs", collectRecordRefs(input));
+        return out.toString();
     }
 
     private ArrayNode collectRecordRefs(JsonNode node) {
