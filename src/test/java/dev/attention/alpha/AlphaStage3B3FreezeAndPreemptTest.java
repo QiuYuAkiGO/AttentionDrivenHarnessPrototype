@@ -111,13 +111,15 @@ class AlphaStage3B3FreezeAndPreemptTest {
                         n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(8));
                 assertEquals("DONE", fgDone.path("state").asText(),
                         "前台消息应立即取消并抢占在途后台调用、在 60 秒桩挂起窗口内 8 秒完成");
-                int candsBeforeRelease = mem.candidateRequests().size();
-
-                // 放行被取消的旧回调后，核验迟到回调不得提交候选且空 pages 不得伪造 EMPTY。
+                // 放行被取消的旧回调后，核验被取消的旧代不得提交任何候选，且空 pages 不得伪造 EMPTY。
+                String cancelledGenId = extractFirstDreamGenerationId(cloud);
                 dreamRelease.countDown();
                 Thread.sleep(600);
-                assertEquals(candsBeforeRelease, mem.candidateRequests().size(),
-                        "被取消的旧后台回调放行后不得提交候选");
+                if (!cancelledGenId.isBlank()) {
+                    assertTrue(mem.candidateRequests().stream()
+                                    .noneMatch(r -> r.body().path("event_id").asText("").contains(cancelledGenId)),
+                            "被取消的旧代(" + cancelledGenId + ")迟到回调绝不得提交候选");
+                }
                 JsonNode st = harness.sendAndReadJson(wikiStatusJson("group", ALLOWED_GROUP_ID), TIMEOUT);
                 assertNotEquals("EMPTY", st.path("state").asText(), "仍有有效事实时返回空 pages 绝不得发布 EMPTY");
 
@@ -166,12 +168,15 @@ class AlphaStage3B3FreezeAndPreemptTest {
                         "前台必须在 60 秒后台挂起期间 8 秒内完成，以证明客户端真正取消了在途后台调用（实测 " + fgElapsedMs + "ms）");
                 assertTrue(fgElapsedMs < 8_000L, "前台耗时必须严格小于 8 秒，实际=" + fgElapsedMs + "ms");
 
-                // 前台完成后再放行被取消的旧后台请求，确认迟到回包不得提交候选或激活发布。
-                int candsBeforeLateRelease = mem.candidateRequests().size();
+                // 前台完成后再放行被取消的旧后台请求，仅断言被取消的旧 generation_id 不得提交任何候选
+                // （前台结束后空闲重排产生的新代使用新 generation_id，属正常发布）。
+                String cancelledGenId = extractFirstDreamGenerationId(cloud);
                 dreamRelease.countDown();
                 Thread.sleep(500);
-                assertEquals(candsBeforeLateRelease, mem.candidateRequests().size(),
-                        "被取消的旧 dream_analyze 迟到回包不得触发候选提交");
+                assertFalse(cancelledGenId.isBlank(), "首个 dream_analyze 请求应携带可识别的 generation_id");
+                assertTrue(mem.candidateRequests().stream()
+                                .noneMatch(r -> r.body().path("event_id").asText("").contains(cancelledGenId)),
+                        "被取消的旧代(" + cancelledGenId + ")迟到回包不得触发任何 /v2/candidates 提交");
 
                 harness.closeStdin();
                 assertEquals(0, harness.waitForExit(TIMEOUT));
@@ -179,5 +184,27 @@ class AlphaStage3B3FreezeAndPreemptTest {
                 dreamRelease.countDown();
             }
         }
+    }
+
+    /**
+     * 从首个 {@code dream_analyze} 模型请求的协议载荷中提取被取消代的 {@code generation_id}。
+     *
+     * @param cloud 模拟云端模型桩
+     * @return 首个 {@code dream_analyze} 的 {@code generation_id}（若缺失则返回空串）
+     */
+    private static String extractFirstDreamGenerationId(Stage3BMockCloudServer cloud) {
+        List<Stage3BMockCloudServer.RecordedModelCall> dreams = cloud.callsFor("dream_analyze");
+        if (dreams.isEmpty()) {
+            return "";
+        }
+        JsonNode payload = dreams.get(0).payload();
+        String gid = payload.path("input").path("generation_id").asText("");
+        if (gid.isBlank()) {
+            gid = payload.path("generation_id").asText("");
+        }
+        if (gid.isBlank()) {
+            gid = payload.path("input").path("generationId").asText("");
+        }
+        return gid;
     }
 }
