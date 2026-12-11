@@ -27,7 +27,7 @@ final class AlphaMemory implements AutoCloseable {
       .proxy(HttpClient.Builder.NO_PROXY).version(HttpClient.Version.HTTP_1_1).build();
 
   /** 通过健康检查的 Memory 流标识及其当前变更水位。 */
-  record Health(String stream, long head) {}
+  record Health(String stream, long head, String retrievalMode) {}
   /** HTTP 状态与响应对象，状态为 0 表示调用没有拿到 HTTP 响应。 */
   record Response(int status, JsonNode body) {
     /** 提取 Memory 返回的业务错误码，未返回错误码时取空字符串。 */
@@ -62,12 +62,18 @@ final class AlphaMemory implements AutoCloseable {
     if (!character.matches("[A-Za-z0-9_-]{1,128}")) throw notReady();
     if (!character.equals(config.character()))
       throw new AlphaSession.Fatal("MEMORY_IDENTITY_MISMATCH", "character_id");
-    return new Health(stream.toLowerCase(java.util.Locale.ROOT), body.path("head_seq").longValue());
+    return new Health(stream.toLowerCase(java.util.Locale.ROOT), body.path("head_seq").longValue(),
+        body.path("retrieval_mode").textValue());
   }
 
   /** 读取目标受众当前可引用的原文。 */
   Response read(JsonNode query) throws InterruptedException {
     return request("/v2/read", Json.str(query));
+  }
+
+  /** 仅为已确认缺口查询 Memory 原生候选。 */
+  Response recall(JsonNode query) throws InterruptedException {
+    return request("/v2/recall", Json.str(query));
   }
 
   /** 在指定流和固定上界下读取变更页，首屏由服务端选择上界。 */

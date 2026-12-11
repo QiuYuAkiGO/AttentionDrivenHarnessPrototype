@@ -45,12 +45,12 @@ final class AlphaForeground implements AutoCloseable {
   }
 
   /** 一次评分的有效现场，标识不依赖轮询时刻和无关会话水位。 */
-  private record ScoreView(String id, List<Task> candidates, ObjectNode prefix,
+  private record ScoreView(String id, int protocol, List<Task> candidates, ObjectNode prefix,
       List<ObjectNode> rows, AlphaEvidence.Snapshot snapshot) {}
 
   /** 单槽调用及其专有的评分分支或待执行任务。 */
-  private record Run(Future<String> future, Task execution, ScoreView score,
-      ScoreRepair repair, Set<AlphaEvidence.Ref> evidence, Set<AlphaEvidence.Ref> dependencies) {}
+  private record Run(Future<?> future, Task execution, ScoreView score,
+      ScoreRepair repair, Set<AlphaEvidence.Ref> evidence, Set<AlphaEvidence.Ref> dependencies, AlphaQuestionMemory question) {}
 
   /** 可返回给评分分支的契约错误。 */
   private static final class ScoreFormat extends IllegalArgumentException {
@@ -68,6 +68,9 @@ final class AlphaForeground implements AutoCloseable {
   private final AlphaConfig config;
   private final AlphaEvidence evidence;
   private final AlphaModel model;
+  private final AlphaMemory memory;
+  private final String retrievalMode;
+  private AlphaQuestionState questionState;
   private final String stream;
   private final Map<String, Long> sendDeadlines = new LinkedHashMap<>();
   private final Map<String, Score> scores = new HashMap<>();
@@ -83,12 +86,15 @@ final class AlphaForeground implements AutoCloseable {
 
   /** 从已验证的账本绑定恢复调度和发送状态。 */
   AlphaForeground(AlphaConfig config, AlphaLedger ledger, AlphaMemory memory,
-      AlphaLedger.Binding binding, AlphaModel model) throws SQLException {
+      AlphaLedger.Binding binding, AlphaModel model, String retrievalMode) throws SQLException {
     this.config = config;
     this.ledger = ledger;
     this.store = new AlphaForegroundStore(ledger);
     this.evidence = new AlphaEvidence(memory, binding.stream());
     this.model = model;
+    this.memory = memory;
+    this.retrievalMode = retrievalMode;
+    this.questionState = store::questionInput;
     this.stream = binding.stream();
     this.knownSeq = binding.head();
     this.focus = store.focus();
@@ -105,6 +111,9 @@ final class AlphaForeground implements AutoCloseable {
     }
     expireSends(monotonic);
   }
+
+  /** 接入 Dreaming 已发布代及受众增量登记。 */
+  void questionState(AlphaQuestionState state) { this.questionState = state; }
 
   /** 本地落账后即检查可信的加急指令，无需等待其 Memory 回执。 */
   void preempt() throws SQLException {
@@ -188,7 +197,9 @@ final class AlphaForeground implements AutoCloseable {
         pauseFocus();
         startCooldown();
       }
-      execute(urgent, now);
+      if (needsClassification(urgent, config.scoreProtocolVersion()) && !hasScore(urgent, now))
+        score(candidates.stream().filter(task -> task.audience().equals(urgent.audience())).toList(), current, now);
+      else execute(urgent, now);
       return;
     }
     // 等待已从本地受理的加急先完成入账，避免在空档恢复刚暂停的普通任务。
@@ -224,6 +235,11 @@ final class AlphaForeground implements AutoCloseable {
     }
   }
 
+  /** 非结构化消息先取得持久归类，结构化任务仍按其受信类型调度。 */
+  private static boolean needsClassification(Task task, int protocol) {
+    return protocol == 3 && task.type().equals("message") && task.classification() == null;
+  }
+
   /** 检查当前任务是否仍有可用于调度的评分。 */
   private boolean hasScore(Task task, Instant now) {
     var score = scores.get(task.id());
@@ -231,7 +247,7 @@ final class AlphaForeground implements AutoCloseable {
   }
 
   /** 读取来源并组装同一受众当前可见的评分现场。 */
-  private ScoreView scoreView(List<Task> candidates, Task current, Instant now)
+  private ScoreView scoreView(List<Task> candidates, Task current, Instant now, int protocol)
       throws SQLException, InterruptedException {
     Task first = candidates.getFirst();
     Task contextFocus = current != null && current.audience().equals(first.audience()) ? current : null;
@@ -252,20 +268,40 @@ final class AlphaForeground implements AutoCloseable {
             .sorted(Comparator.comparing(AlphaEvidence.Ref::id).thenComparingLong(AlphaEvidence.Ref::revision))
             .toList())));
     String id = "score:" + Json.hash(Json.str(identity).getBytes(StandardCharsets.UTF_8));
-    return new ScoreView(id, candidates, prefix, rows, snapshot);
+    return new ScoreView(scoreId(id, protocol), protocol, candidates, prefix, rows, snapshot);
+  }
+
+  /** 稳定标识保留阶段二已有账本键，同时区分新版本的修复分支。 */
+  private static String scoreId(String id, int protocol) {
+    return protocol == 2 ? id : id + "/v3";
   }
 
   /** 开启或恢复可用的评分分支，作废批次让出调度机会。 */
   private boolean score(List<Task> candidates, Task current, Instant now)
       throws SQLException, InterruptedException {
-    var view = scoreView(candidates, current, now);
+    var view = scoreView(candidates, current, now, config.scoreProtocolVersion());
     if (view == null) {
+      for (var task : candidates) {
+        if (config.scoreProtocolVersion() == 3 && task.type().equals("message") && store.route(task.id()) == null)
+          store.saveRoute(task.id(), AlphaQuestion.retryable());
+      }
       delay();
       return true;
     }
-    var repair = store.scoreRepair(view.id());
-    if (repair != null && repair.exhausted()) return false;
-    if (repair == null) repair = new ScoreRepair(now, 0, List.of(), false);
+    String base = view.protocol() == 2 ? view.id() : view.id().substring(0, view.id().length() - 3);
+    int otherProtocol = view.protocol() == 2 ? 3 : 2;
+    String otherId = scoreId(base, otherProtocol);
+    var repair = store.scoreRepair(otherId);
+    if (repair != null && !repair.exhausted()) {
+      view = new ScoreView(otherId, otherProtocol, view.candidates(), view.prefix(), view.rows(), view.snapshot());
+    } else {
+      repair = store.scoreRepair(view.id());
+      if (repair != null && repair.exhausted()) return false;
+      if (repair == null) {
+        repair = new ScoreRepair(now, 0, List.of(), false);
+        store.saveScoreRepair(view.id(), repair);
+      }
+    }
     for (Task task : candidates) {
       var visible = new LinkedHashSet<>(references(task));
       if (current != null && current.audience().equals(task.audience())) visible.addAll(references(current));
@@ -280,12 +316,16 @@ final class AlphaForeground implements AutoCloseable {
     var input = Json.obj("asOf", repair.dispatched(), "focusId", view.prefix().path("focusId"),
         "candidates", view.rows());
     running = new Run(model.submit("score_batch", input,
-        model.messages("score_batch", view.prefix(), input), repair.feedback()),
-        null, view, repair, Set.of(), Set.of());
+        model.scoreMessages(view.prefix(), input, view.protocol()), repair.feedback()),
+        null, view, repair, Set.of(), Set.of(), null);
   }
 
   /** 发起当前焦点下一步执行，保存此次模型看到的完整依赖集合。 */
   private void execute(Task task, Instant now) throws SQLException, InterruptedException {
+    if (task.type().equals("message") && ("QUESTION".equals(task.classification()) || "MIXED".equals(task.classification()))) {
+      executeQuestion(task);
+      return;
+    }
     var refs = references(task);
     var snapshot = read(context(task), refs, now);
     if (snapshot == null) { delay(); return; }
@@ -308,7 +348,28 @@ final class AlphaForeground implements AutoCloseable {
     store.state(task.id(), "RUNNING");
     setFocus(task.id());
     running = new Run(model.submit("execute", prefix, input), task, null, null,
-        available, dependencies);
+        available, dependencies, null);
+  }
+
+  /** 普通问答使用固定入站边界，其他前台任务仍走既有执行协议。 */
+  private void executeQuestion(Task task) throws SQLException {
+    var input = questionState.freeze(task);
+    if (input == null || "MIXED".equals(task.classification()) && !input.allowed().containsKey(own(task))) {
+      store.saveRoute(task.id(), AlphaQuestion.retryable());
+      delay();
+      return;
+    }
+    var asOf = Instant.parse(task.request().path("occurred_at").asText());
+    var context = context(task);
+    var read = new AlphaQuestionMemory(memory, stream, context, asOf, knownSeq, config.recallProfile(), store.route(task.id()));
+    var target = Json.obj("eventId", task.id(), "type", task.type(),
+        "committedCount", task.count(), "text", task.request().path("content"));
+    var question = new AlphaQuestion(read, model, target,
+        Json.obj("conversation_id", task.audience()), input, store.reserveDeltas(task.id(), input.pending()),
+        config.maxScoreAttempts(), retrievalMode);
+    store.state(task.id(), "RUNNING");
+    setFocus(task.id());
+    running = new Run(model.submit(question::run), task, null, null, Set.of(), Set.of(), read);
   }
 
   /** 只接受仍有资格的单槽结果，验证后再应用整个评分批或提交一步。 */
@@ -316,15 +377,19 @@ final class AlphaForeground implements AutoCloseable {
     Run call = running;
     running = null;
     try {
-      String raw = call.future().get();
+      Object raw = call.future().get();
       if (call.score() != null) {
-        finishScore(call, raw, candidates, now);
+        finishScore(call, (String) raw, candidates, now);
       } else if (call.execution().eligible(now) && call.execution().id().equals(focus)) {
-        JsonNode value = Json.parse(raw);
+        if (call.question() != null) {
+          finishQuestion(call, (AlphaQuestion.Result) raw, now);
+          return;
+        }
+        JsonNode value = Json.parse((String) raw);
         if (value == null || !value.isObject()) throw new IllegalArgumentException("model result");
         var verified = read(context(call.execution()), call.dependencies(), now);
         if (verified != null && verified.items().keySet().containsAll(call.dependencies())) {
-          commit(call, value, verified, now);
+          commit(call, value, verified, now, null);
         } else {
           store.state(call.execution().id(), "PAUSED");
           delay();
@@ -340,6 +405,27 @@ final class AlphaForeground implements AutoCloseable {
     }
   }
 
+  /** 在唯一出站提交边界重核模型看过的所有已登记依赖。 */
+  private void finishQuestion(Run call, AlphaQuestion.Result result, Instant now)
+      throws InterruptedException, SQLException {
+    var task = call.execution();
+    var dependencies = new LinkedHashSet<>(result.dependencies());
+    dependencies.add(own(task));
+    var route = result.route().put("score_protocol_version", config.scoreProtocolVersion());
+    var asOf = Instant.parse(task.request().path("occurred_at").asText());
+    var verified = result.answer() == null ? null : evidence.read(context(task), dependencies, asOf, knownSeq,
+        1, () -> route.put("source_read_calls", route.path("source_read_calls").asInt() + 1));
+    if (verified != null) knownSeq = Math.max(knownSeq, verified.through());
+    if (verified == null || !verified.items().keySet().containsAll(dependencies)) {
+      store.saveRoute(task.id(), route.put("answer_status", "RETRYABLE"));
+      store.state(task.id(), "PAUSED");
+      delay();
+      return;
+    }
+    commit(new Run(call.future(), task, null, null, result.evidence(), dependencies, call.question()),
+        result.answer(), verified, now, route);
+  }
+
   /** 复核评分现场，仅向仍有效的原分支回送格式错误。 */
   private void finishScore(Run call, String raw, List<Task> candidates, Instant now)
       throws SQLException, InterruptedException {
@@ -349,7 +435,7 @@ final class AlphaForeground implements AutoCloseable {
     if (group.isEmpty() || !group.stream().map(Task::id).toList()
         .equals(original.candidates().stream().map(Task::id).toList())) return;
     Task current = group.stream().filter(task -> task.id().equals(focus)).findFirst().orElse(null);
-    var latest = scoreView(group, current, now);
+    var latest = scoreView(group, current, now, original.protocol());
     if (latest == null || !original.id().equals(latest.id())) return;
     try {
       applyScores(call, scoreJson(raw), now);
@@ -393,6 +479,7 @@ final class AlphaForeground implements AutoCloseable {
     call.score().candidates().forEach(task -> byId.put(task.id(), task));
     var batch = new HashMap<String, Score>();
     var times = new HashMap<String, ObjectNode>();
+    var classifications = new HashMap<String, AlphaClassification>();
     var rows = result.path("scores");
     if (!rows.isArray() || rows.size() != byId.size())
       throw new ScoreFormat("scores", "每个候选恰好需要一项评分");
@@ -426,6 +513,13 @@ final class AlphaForeground implements AutoCloseable {
       if (row.has("contextOnly") && !row.path("contextOnly").isBoolean())
         throw new ScoreFormat(field + "contextOnly", "必须是布尔值");
       var task = byId.get(id);
+      if (needsClassification(task, call.score().protocol())) {
+        try {
+          classifications.put(id, AlphaClassification.parse(row, task.request().path("content").asText()));
+        } catch (IllegalArgumentException invalid) {
+          throw new ScoreFormat(field + "classification/fact_spans", "必须给出合法分类和原文码点区间");
+        }
+      }
       try {
         times.put(id, AlphaAttention.modelTimes(row, task.received(), task.attention()));
       } catch (IllegalArgumentException invalid) {
@@ -434,17 +528,27 @@ final class AlphaForeground implements AutoCloseable {
     }
     // 格式正确但已过期的评分不再沿用原时间和修复对话，下一轮从新现场开始。
     if (batch.values().stream().anyMatch(score -> !score.expires().isAfter(now))) {
-      if (call.repair().attempts() > 0) store.clearScoreRepair(call.score().id());
+      store.clearScoreRepair(call.score().id());
       return;
     }
     ledger.transaction(() -> {
-      if (call.repair().attempts() > 0) store.clearScoreRepair(call.score().id());
+      store.clearScoreRepair(call.score().id());
       for (var row : rows) {
         var task = byId.get(row.path("eventId").asText());
         store.modelTimes(task.id(), times.get(task.id()));
-        if (task.state().equals("PENDING")) store.state(task.id(), "READY");
+        var classification = classifications.get(task.id());
+        if (classification != null) store.classify(task.id(), classification);
+        if (classification != null && classification.kind() == AlphaClassification.Kind.FACT
+            && task.type().equals("message")) {
+          store.state(task.id(), "DONE");
+          store.clearUrgency(task.id());
+        } else if (task.state().equals("PENDING")) store.state(task.id(), "READY");
         if (task.type().equals("message")) attachScoredNudges(task, row);
       }
+    });
+    classifications.forEach((id, value) -> {
+      if (value.kind() == AlphaClassification.Kind.FACT && byId.get(id).type().equals("message"))
+        forced.remove(id);
     });
     scores.putAll(batch);
     prefixes.put(call.score().candidates().getFirst().audience(), call.score().prefix());
@@ -461,7 +565,7 @@ final class AlphaForeground implements AutoCloseable {
   }
 
   /** 检查模型只提交当前合法步骤且引文属于本轮合格证据。 */
-  private void commit(Run call, JsonNode value, AlphaEvidence.Snapshot verified, Instant now)
+  private void commit(Run call, JsonNode value, AlphaEvidence.Snapshot verified, Instant now, JsonNode route)
       throws SQLException {
     Task task = call.execution();
     boolean list = task.type().equals("checklist");
@@ -485,7 +589,7 @@ final class AlphaForeground implements AutoCloseable {
     String key = task.id() + (list ? "/item:" + index : "/message");
     store.commit(task, new Action(key, task.id(), kind, index, content, AlphaEvidence.json(refs),
         AlphaEvidence.json(call.dependencies()), "QUEUED", null), value.path("checkpoint"), done,
-        stream, verified.readSeq(), now);
+        stream, verified.readSeq(), now, route);
     if (done) {
       setFocus(null);
       clearUrgency(task.id());
@@ -583,7 +687,7 @@ final class AlphaForeground implements AutoCloseable {
   }
 
   /** Return read-only public progress without draft text or other audiences. */
-  JsonNode progress(JsonNode frame) throws SQLException {
+  JsonNode progress(JsonNode frame) throws SQLException, InterruptedException {
     AlphaEvent.validateFields(frame, Set.of("op", "event_id"));
     String key = AlphaEvent.matching(frame, "event_id", AlphaAttention.MESSAGE_ID);
     var task = store.task(key);
@@ -593,6 +697,8 @@ final class AlphaForeground implements AutoCloseable {
     if (!task.ingest().equals("DURABLE")) return AlphaSession.result("progress", key, "WAITING_INGEST");
     var result = AlphaSession.result("progress", key, task.state()).put("committed_count", task.count())
         .put("nudge_count", store.nudgeCount(key, Instant.now()));
+    var route = store.route(task.id());
+    if (route != null) result.set("memory_route", visibleRoute(task, (ObjectNode) route));
     var actions = result.putArray("actions");
     for (var action : store.actions(key)) {
       var row = Json.obj("action_key", action.key(), "kind", action.kind(), "index", action.index(),
@@ -602,6 +708,25 @@ final class AlphaForeground implements AutoCloseable {
       actions.add(row);
     }
     return result;
+  }
+
+  /** 诊断中的模型查询留在本地账本；读端只返回仍可引用的证据标识。 */
+  private ObjectNode visibleRoute(Task task, ObjectNode route) throws InterruptedException {
+    route.remove(List.of("queries", "memory_calls", "delta_bodies"));
+    var cited = new LinkedHashSet<AlphaEvidence.Ref>();
+    for (var part : route.path("parts")) cited.addAll(refs(part.path("refs")));
+    if (cited.isEmpty()) return route;
+    var time = Instant.parse(task.request().path("occurred_at").asText());
+    var snapshot = evidence.read(context(task), cited, time, knownSeq, 1, () -> {});
+    Set<AlphaEvidence.Ref> visible = snapshot == null ? Set.of() : snapshot.items().keySet();
+    for (var part : route.path("parts")) {
+      var retained = refs(part.path("refs"));
+      retained.retainAll(visible);
+      var row = (ObjectNode) part;
+      row.set("refs", AlphaEvidence.json(retained));
+      if (retained.isEmpty()) row.put("basis", "UNKNOWN");
+    }
+    return route;
   }
 
   /** 直接交付已冻结的首项动作，先持久化交付时刻和期限。 */
@@ -715,6 +840,13 @@ final class AlphaForeground implements AutoCloseable {
     if (running == null) return;
     Run interrupted = running;
     running = null;
+    if (interrupted.question() != null) {
+      interrupted.question().cancel();
+      var route = AlphaQuestion.retryable();
+      interrupted.question().counts(route);
+      if (route.path("recall_calls").asInt() > 0) route.put("path", "NATIVE_GAP");
+      store.saveRoute(interrupted.execution().id(), route);
+    }
     interrupted.future().cancel(true);
     if (interrupted.execution() != null) store.state(interrupted.execution().id(), "PAUSED");
   }

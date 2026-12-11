@@ -96,7 +96,7 @@ final class AlphaSession {
       binding = existing;
     }
     ledger.resetPendingSchedule();
-    foreground = new AlphaForeground(config, ledger, memory, binding, model);
+    foreground = new AlphaForeground(config, ledger, memory, binding, model, health.retrievalMode());
     foreground.noteChange(health.head());
   }
 

@@ -82,6 +82,7 @@ final class AlphaLedger implements AutoCloseable {
     try {
       executeScript(db, "/sql/alpha-ledger-init.sql");
       executeScript(db, "/sql/alpha-foreground-init.sql");
+      executeScript(db, "/sql/alpha-classification-init.sql");
       return new AlphaLedger(db);
     } catch (SQLException e) {
       try { db.close(); } catch (SQLException close) { e.addSuppressed(close); }

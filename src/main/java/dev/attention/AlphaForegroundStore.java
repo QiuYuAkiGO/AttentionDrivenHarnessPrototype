@@ -14,16 +14,30 @@ import java.util.Map;
 final class AlphaForegroundStore {
   private static final String TASKS = """
       SELECT f.*, e.chat_type,e.chat_id,e.reply_id,e.first_received_at,e.request,e.details,
-             e.state AS ingest_state FROM foreground f JOIN events e USING(event_id)
+             e.state AS ingest_state, c.classification FROM foreground f JOIN events e USING(event_id)
+       LEFT JOIN alpha_classification c USING(event_id)
       """;
   private static final String ACTIONS = """
       SELECT a.* FROM foreground_actions a JOIN events e USING(event_id)
       """;
 
+  /** 从已验证的评分结果保存一次消息归类，供问答和后台共用。 */
+  void classify(String eventId, AlphaClassification classification) throws SQLException {
+    try (var statement = ledger.connection().prepareStatement("""
+        INSERT INTO alpha_classification(event_id, classification, fact_spans)
+        VALUES (?, ?, ?) ON CONFLICT(event_id) DO NOTHING
+        """)) {
+      statement.setString(1, eventId);
+      statement.setString(2, classification.kind().name());
+      statement.setString(3, Json.str(classification.spans()));
+      statement.executeUpdate();
+    }
+  }
+
   /** 前台任务及其已冻结输入和最后提交的步骤。 */
   record Task(String id, String chatType, String chatId, String replyId, Instant received,
       JsonNode request, JsonNode receipt, String ingest, JsonNode attention, JsonNode modelTimes, String state,
-      int count, JsonNode checkpoint, boolean criticalConsumed) {
+      int count, JsonNode checkpoint, boolean criticalConsumed, String classification) {
     /** 返回冻结上下文绑定的渠道会话。 */
     String audience() { return request.path("context").path("conversation_id").asText(); }
 
@@ -224,7 +238,7 @@ final class AlphaForegroundStore {
 
   /** 在一个事务内保存动作、检查点及其下一步资格。 */
   void commit(Task task, Action action, JsonNode checkpoint, boolean done,
-      String stream, long seq, Instant reviewed) throws SQLException {
+      String stream, long seq, Instant reviewed, JsonNode route) throws SQLException {
     ledger.transaction(() -> {
       Task current = task(task.id());
       if (current.count() != task.count() || !current.state().equals("RUNNING")) return;
@@ -237,7 +251,103 @@ final class AlphaForegroundStore {
       ledger.update("""
           UPDATE foreground SET committed_count=?, checkpoint=?, state=? WHERE event_id=?
           """, task.count() + 1, Json.str(checkpoint), done ? "DONE" : "READY", task.id());
+      if (route != null) saveRoute(task.id(), route);
     });
+  }
+
+  /** 没有专题发布器时，只读本会话已确认且不晚于问题的事实元数据。 */
+  AlphaQuestion.Input questionInput(Task task) throws SQLException {
+    var allowed = new LinkedHashMap<AlphaEvidence.Ref, AlphaQuestion.Change>();
+    boolean undetermined = false;
+    try (var query = ledger.connection().prepareStatement("""
+        SELECT e.details, length(json_extract(e.request,'$.content')), c.classification, c.fact_spans
+        FROM events e LEFT JOIN alpha_classification c USING(event_id)
+        WHERE e.chat_type=? AND e.chat_id=? AND e.path='/v2/ingest'
+          AND e.state IN ('DURABLE','PENDING')
+          AND e.rowid<=(SELECT rowid FROM events WHERE event_id=?)
+        ORDER BY e.rowid
+        """)) {
+      query.setString(1, task.chatType());
+      query.setString(2, task.chatId());
+      query.setString(3, task.id());
+      try (var rows = query.executeQuery()) {
+        while (rows.next()) {
+          String kind = rows.getString(3);
+          if (kind == null) {
+            undetermined = true;
+            continue;
+          }
+          if (kind.equals("QUESTION") || kind.equals("TASK")) continue;
+          var ref = AlphaEvidence.Ref.read(Json.parse(rows.getString(1)));
+          var spans = new ArrayList<JsonNode>();
+          Json.parse(rows.getString(4)).forEach(spans::add);
+          int codepoints = rows.getInt(2);
+          allowed.putIfAbsent(ref, new AlphaQuestion.Change(ref, rows.wasNull() ? null : codepoints,
+              List.copyOf(spans)));
+        }
+      }
+    }
+    return new AlphaQuestion.Input(null, List.copyOf(allowed.values()), Map.copyOf(allowed), undetermined);
+  }
+
+  /** 保留问题生命期的增量额度，失败或重启时不能用其他记录挤掉原预留。 */
+  AlphaQuestion.DeltaPlan reserveDeltas(String event, List<AlphaQuestion.Change> pending) throws SQLException {
+    var reserved = new LinkedHashMap<AlphaEvidence.Ref, Integer>();
+    try (var query = ledger.connection().prepareStatement("""
+        SELECT record_id, revision, codepoints FROM alpha_question_delta WHERE event_id=?
+        """)) {
+      query.setString(1, event);
+      try (var rows = query.executeQuery()) {
+        while (rows.next()) reserved.put(new AlphaEvidence.Ref(rows.getString(1), rows.getLong(2)), rows.getInt(3));
+      }
+    }
+    int remaining = 2048 - reserved.values().stream().mapToInt(Integer::intValue).sum();
+    var reads = new LinkedHashMap<AlphaEvidence.Ref, AlphaQuestion.Change>();
+    var added = new ArrayList<AlphaQuestion.Change>();
+    boolean omitted = false;
+    for (var change : pending) {
+      var ref = change.ref();
+      Integer previous = reserved.get(ref);
+      Integer length = change.codepoints();
+      if (previous != null) {
+        if (!previous.equals(length)) omitted = true;
+        else reads.putIfAbsent(ref, change);
+        continue;
+      }
+      if (reserved.size() == 8 || length == null || length <= 0 || length > remaining) {
+        omitted = true;
+        break;
+      }
+      reserved.put(ref, length);
+      remaining -= length;
+      reads.put(ref, change);
+      added.add(change);
+    }
+    if (!added.isEmpty()) ledger.transaction(() -> {
+      for (var change : added) ledger.update("""
+          INSERT INTO alpha_question_delta(event_id,record_id,revision,codepoints) VALUES (?,?,?,?)
+          """, event, change.ref().id(), change.ref().revision(), change.codepoints());
+    });
+    return new AlphaQuestion.DeltaPlan(List.copyOf(reads.values()), omitted);
+  }
+
+  /** 保留最近一次问答路由状态，成功时与出站动作同事务写入。 */
+  void saveRoute(String eventId, JsonNode route) throws SQLException {
+    ledger.update("""
+        INSERT INTO alpha_question_route(event_id, route) VALUES (?, ?)
+        ON CONFLICT(event_id) DO UPDATE SET route=excluded.route
+        """, eventId, Json.str(route));
+  }
+
+  /** 读取已形成答复或可重试的问答路由记录。 */
+  JsonNode route(String eventId) throws SQLException {
+    try (var query = ledger.connection().prepareStatement(
+        "SELECT route FROM alpha_question_route WHERE event_id=?")) {
+      query.setString(1, eventId);
+      try (var rows = query.executeQuery()) {
+        return rows.next() ? Json.parse(rows.getString(1)) : null;
+      }
+    }
   }
 
   /** 逐批记录实际给模型使用的受众授权水位及精确来源。 */
@@ -356,7 +466,7 @@ final class AlphaForegroundStore {
         row.getString("ingest_state"), Json.parse(row.getString("attention")), Json.parse(row.getString("model_times")),
         row.getString("state"),
         row.getInt("committed_count"), checkpoint == null ? null : Json.parse(checkpoint),
-        row.getBoolean("critical_consumed"));
+        row.getBoolean("critical_consumed"), row.getString("classification"));
   }
 
   /** 执行动作查询并还原发送所需的原始内容和元数据。 */

@@ -13,14 +13,14 @@ import java.util.regex.Pattern;
 record AlphaConfig(
     Path directory, URI memory, String character, String source, String token,
     String account, Set<String> groups, Set<String> peers, String grantToken,
-    String provider, Path modelConfig, int maxScoreAttempts) {
+    String provider, Path modelConfig, int maxScoreAttempts, String recallProfile, int scoreProtocolVersion) {
   static final Pattern ACCOUNT = Pattern.compile("[1-9][0-9]{4,15}");
   static final Pattern GROUP = Pattern.compile("[1-9][0-9]{0,19}");
   private static final Pattern ORIGIN = Pattern.compile("http://127\\.0\\.0\\.1:[0-9]{1,5}");
   private static final Set<String> KEYS = Set.of("dataDirectory", "memoryBaseUrl",
       "characterId", "sourceInstance", "accessTokenEnv", "accountId",
       "allowedGroupIds", "allowedPrivatePeerIds", "adapter", "grantAccessTokenEnv",
-      "provider", "modelConfig", "maxScoreAttempts");
+      "provider", "modelConfig", "maxScoreAttempts", "recallProfile", "scoreProtocolVersion");
 
   /**
    * 读取 UTF-8 properties，校验 Alpha 启动参数并从环境解析 Memory 凭据。
@@ -77,9 +77,13 @@ record AlphaConfig(
     String account = required(props, "accountId");
     if (!ACCOUNT.matcher(account).matches()) throw invalid("accountId");
     if (!props.getProperty("adapter", "mock").equals("mock")) throw invalid("adapter");
+    String recallProfile = props.getProperty("recallProfile", "QUICK");
+    if (!Set.of("QUICK", "THINKING").contains(recallProfile)) throw invalid("recallProfile");
+    String scoreProtocol = props.getProperty("scoreProtocolVersion", "2");
+    if (!Set.of("2", "3").contains(scoreProtocol)) throw invalid("scoreProtocolVersion");
     return new AlphaConfig(directory, memory, character, source, token, account,
         allowlist(props, "allowedGroupIds", GROUP), allowlist(props, "allowedPrivatePeerIds", ACCOUNT),
-        grantToken, provider, modelConfig, scoreAttempts(props));
+        grantToken, provider, modelConfig, scoreAttempts(props), recallProfile, Integer.parseInt(scoreProtocol));
   }
 
   /**

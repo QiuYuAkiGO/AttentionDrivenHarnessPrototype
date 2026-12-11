@@ -9,6 +9,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -46,15 +47,54 @@ final class AlphaModel implements AutoCloseable {
       "validMinutes":10}]}
       """;
 
+  private static final String CLASSIFICATION_PROMPT = """
+      对普通 message 额外返回 classification：FACT 表示新增陈述，QUESTION 表示求知，
+      MIXED 表示新增陈述和求知并存，TASK 表示请求执行事项。按含义判断，不用标点猜测。
+      MIXED 另给 fact_spans: [[start,end],...]，用原文 Unicode 码点零基半开区间标明新增事实。
+      其他类别不提供区间。结构化任务仍按其受信类型评分，不要求归类。
+      """;
+
   /** 构造包含共享现场和用途后缀的首轮对话。 */
   List<ObjectNode> messages(String operation, ObjectNode context, ObjectNode input) {
+    return messages(operation, context, input, instructions(operation));
+  }
+
+  /** 使用本次评分派发的协议，即使重启时默认配置已经变更。 */
+  List<ObjectNode> scoreMessages(ObjectNode context, ObjectNode input, int protocol) {
+    return messages("score_batch", context, input,
+        protocol == 3 ? SCORE_PROMPT + CLASSIFICATION_PROMPT : SCORE_PROMPT);
+  }
+
+  /** 组装固定的共同现场和特定步骤指令。 */
+  private static List<ObjectNode> messages(String operation, ObjectNode context, ObjectNode input,
+      String instructions) {
     return List.of(
         Json.obj("role", "system", "content", Requests.MAIN_PERSONA),
         Json.obj("role", "user", "content", Json.str(context)),
         Json.obj("role", "user", "content", Json.str(Json.obj("operation", operation, "instructions",
-            operation.equals("score_batch") ? SCORE_PROMPT : Requests.EXEC_PROMPT + """
-                若回复包含外部事实，则列出所用 evidence.ref 到 source_refs；只用合格证据。
-                """, "input", input))));
+            instructions, "input", input))));
+  }
+
+  /** 为不同步骤提供各自的有限输出契约。 */
+  private String instructions(String operation) {
+    return switch (operation) {
+      case "score_batch" -> SCORE_PROMPT;
+      case "select_topics" -> """
+          只依据问题和已验证目录拆分子问题并选页。只返回
+          {"parts":[{"id":"p1","text":"待回答的问题","pages":["目录中的名字"]}]}。
+          子问题 ID 唯一。全部子问题合计至多选择五个不同页，可选空数组。不得生成检索指令。
+          """;
+      case "assess_coverage" -> """
+          对每个 input.parts 原 ID 返回 {"parts":[{"id":"p1","state":"SUPPORTED",
+          "facts":[{"name":"专题名","fact_index":0}],"delta_refs":[],"gap":null}]}。
+          只有同一子问题所选专题的事实及已经读取的增量引用可以作证。若无法充分作证，或证据冲突，
+          用 GAP 并写明需要核实的具体内容供局部检索。搜索回读复核轮可引用 input.deltas 中已核验的原文。
+          """;
+      default -> Requests.EXEC_PROMPT + """
+          只使用合格证据。若使用外部事实，必须在 source_refs 列出对应的 evidence.ref。
+          对 parts 内仍缺证据的部分说明无法确认，不猜测。
+          """;
+    };
   }
 
   /** 发起可取消的执行调用，执行仍按原方式解析回复。 */
@@ -66,11 +106,25 @@ final class AlphaModel implements AutoCloseable {
   Future<String> submit(String operation, ObjectNode input, List<ObjectNode> base, List<JsonNode> repairs) {
     var messages = new ArrayList<JsonNode>(base);
     messages.addAll(repairs);
-    return calls.submit(() -> endpoint == null ? Json.str(mock(operation, input)) : cloud(messages));
+    return calls.submit(() -> endpoint == null ? Json.str(mock(operation, input)) : cloud(messages).text());
+  }
+
+  /** 把一次完整的问答规划及作答交给现有单槽的可取消工作。 */
+  <T> Future<T> submit(Callable<T> work) { return calls.submit(work); }
+
+  /** 原始模型正文及提供方实报的 token 用量。 */
+  record RouteReply(String text, JsonNode usage) {}
+
+  /** 在已持有单槽的问答任务内完成一轮模型对话。 */
+  RouteReply routeCall(String operation, ObjectNode context, ObjectNode input, List<JsonNode> feedback)
+      throws IOException, InterruptedException {
+    var messages = new ArrayList<JsonNode>(messages(operation, context, input));
+    messages.addAll(feedback);
+    return endpoint == null ? new RouteReply(Json.str(mock(operation, input)), null) : cloud(messages);
   }
 
   /** 使用 OpenAI 兼容接口取得模型原文，缺失的 content 交由评分契约校验。 */
-  private String cloud(List<JsonNode> messages) throws IOException, InterruptedException {
+  private RouteReply cloud(List<JsonNode> messages) throws IOException, InterruptedException {
     var body = Json.obj("model", endpoint.model(), "messages", messages, "stream", false,
         "response_format", Json.obj("type", "json_object"));
     var request = HttpRequest.newBuilder(endpoint.uri()).timeout(Duration.ofSeconds(30))
@@ -79,7 +133,9 @@ final class AlphaModel implements AutoCloseable {
         .POST(HttpRequest.BodyPublishers.ofString(Json.str(body))).build();
     var response = http.send(request, HttpResponse.BodyHandlers.ofString());
     if (response.statusCode() != 200) throw new IOException("模型调用 HTTP " + response.statusCode());
-    return Json.parse(response.body()).path("choices").path(0).path("message").path("content").textValue();
+    var payload = Json.parse(response.body());
+    return new RouteReply(payload.path("choices").path(0).path("message").path("content").textValue(),
+        payload.get("usage"));
   }
 
   /** 离线驱动按类型和已核验证据生成确定性结果，走与云模型相同的提交入口。 */
@@ -93,11 +149,38 @@ final class AlphaModel implements AutoCloseable {
           case "reminder", "checklist", "task" -> 65;
           default -> 50;
         };
-        scores.add(Json.obj("eventId", candidate.path("eventId"), "baseImportance", priority,
+        var score = Json.obj("eventId", candidate.path("eventId"), "baseImportance", priority,
             "baseUrgency", priority, "importanceRatePerMin", 0, "urgencyRatePerMin", 0,
-            "validMinutes", 10));
+            "validMinutes", 10);
+        scores.add(score);
       }
       return result;
+    }
+    if (operation.equals("select_topics")) {
+      var names = new ArrayList<String>();
+      input.path("index_entries").forEach(entry -> names.add(entry.path("name").asText()));
+      return Json.obj("parts", List.of(Json.obj("id", "p1", "text", input.path("question"),
+          "pages", names.stream().limit(5).toList())));
+    }
+    if (operation.equals("assess_coverage")) {
+      var rows = new ArrayList<ObjectNode>();
+      for (var part : input.path("parts")) {
+        var selected = new java.util.HashSet<String>();
+        part.path("pages").forEach(node -> selected.add(node.asText()));
+        var facts = new ArrayList<ObjectNode>();
+        for (var page : input.path("pages")) {
+          String name = page.path("name").asText();
+          if (!selected.contains(name)) continue;
+          for (int i = 0; i < page.path("facts").size(); i++) facts.add(Json.obj("name", name, "fact_index", i));
+        }
+        var delta = new ArrayList<ObjectNode>();
+        input.path("deltas").forEach(node -> delta.add(Json.obj("record_id", node.path("record_id"),
+            "revision", node.path("revision"))));
+        boolean supported = !facts.isEmpty() || !delta.isEmpty();
+        rows.add(Json.obj("id", part.path("id"), "state", supported ? "SUPPORTED" : "GAP",
+            "facts", facts, "delta_refs", delta, "gap", supported ? null : part.path("text").asText()));
+      }
+      return Json.obj("parts", rows);
     }
     var target = input.path("target");
     int count = target.path("committedCount").asInt();

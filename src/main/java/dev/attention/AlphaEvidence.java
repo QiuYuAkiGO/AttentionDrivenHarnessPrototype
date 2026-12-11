@@ -56,13 +56,20 @@ final class AlphaEvidence {
   /** 按快照核对当前修订和必要的上游来源，不能确认时返回空值。 */
   Snapshot read(ObjectNode context, Set<Ref> requested, Instant now, long knownSeq)
       throws InterruptedException {
-    Snapshot first = readSnapshot(context, requested, now, knownSeq);
+    return read(context, requested, now, knownSeq, 16384, () -> {});
+  }
+
+  /** 回读可指定只取权威元数据所需的最短窗口，并统计实际重试。 */
+  Snapshot read(ObjectNode context, Set<Ref> requested, Instant now, long knownSeq,
+      int length, Runnable attempt) throws InterruptedException {
+    Snapshot first = readSnapshot(context, requested, now, knownSeq, length, attempt);
     // 如果读取期间有相关变更，重新读取一次。仍在变化时让调用方暂缓使用内容。
-    return first != null ? first : readSnapshot(context, requested, now, knownSeq);
+    return first != null ? first : readSnapshot(context, requested, now, knownSeq, length, attempt);
   }
 
   /** 分批读取已知 ID，并补齐派生项的全部原始依赖。 */
-  private Snapshot readSnapshot(ObjectNode context, Set<Ref> requested, Instant now, long knownSeq)
+  private Snapshot readSnapshot(ObjectNode context, Set<Ref> requested, Instant now, long knownSeq,
+      int length, Runnable attempt)
       throws InterruptedException {
     var found = new LinkedHashMap<Ref, JsonNode>();
     var pending = new LinkedHashSet<>(requested);
@@ -77,8 +84,9 @@ final class AlphaEvidence {
         var batch = refs.subList(start, Math.min(start + 128, refs.size()));
         seen.addAll(batch);
         var ids = batch.stream().map(Ref::id).distinct().map(id -> Json.obj("record_id", id)).toList();
+        attempt.run();
         var response = memory.read(Json.obj("context", context, "targets", ids, "kind", "HISTORY",
-            "use", "CITE", "length", 16384, "as_of_valid", now.toString()));
+            "use", "CITE", "length", length, "as_of_valid", now.toString()));
         var body = response.body();
         if (response.status() != 200 || !sameStream(body)
             || !AlphaMemory.integer(body.path("read_seq"), knownSeq) || !body.path("items").isArray())
@@ -153,7 +161,7 @@ final class AlphaEvidence {
   }
 
   /** Require current audience authorization and valid evidence markers. */
-  private static boolean eligible(JsonNode item, String audience) {
+  static boolean eligible(JsonNode item, String audience) {
     return item.path("status").asText().equals("ONLINE")
         && item.path("citation_scope").asText().equals(audience) && item.path("text").isTextual()
         && (!item.has("assertion_active") || item.path("assertion_active").asBoolean(false))
