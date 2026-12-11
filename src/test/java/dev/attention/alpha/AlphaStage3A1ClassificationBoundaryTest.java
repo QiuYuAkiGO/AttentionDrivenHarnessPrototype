@@ -152,4 +152,66 @@ class AlphaStage3A1ClassificationBoundaryTest {
             }
         }
     }
+
+    /**
+     * 正反例（e48de65 契约补丁）：{@code scoreProtocolVersion=3} 下，普通消息归类为 {@code TASK} 时
+     * 走原评分→执行→入队路径且不登记事实、不推进事实水位；若 v3 评分漏报 {@code classification}，
+     * 须触发同分支有界评分修复而非把缺字段普通消息误判为任务。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void executesTaskWithoutFactRegistrationAndRepairsMissingClassificationInV3(@TempDir Path tempDir)
+            throws Exception {
+        try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
+             Stage3AMockCloudServer cloud = new Stage3AMockCloudServer()) {
+            java.util.concurrent.atomic.AtomicBoolean omittedOnce = new java.util.concurrent.atomic.AtomicBoolean(false);
+            cloud.setHandler("score_batch", payload -> {
+                JsonNode candidates = payload.path("input").has("candidates")
+                        ? payload.path("input").path("candidates")
+                        : payload.path("input").path("targets");
+                String evId = candidates.isArray() && !candidates.isEmpty()
+                        ? candidates.get(0).path("eventId").asText(candidates.get(0).path("id").asText("ev"))
+                        : "ev";
+                // 首次故意漏报 classification，核验 v3 协议拒绝并进入修复；修复后返回合法 TASK。
+                if (omittedOnce.compareAndSet(false, true)) {
+                    return "{\"scores\":[{\"eventId\":\"" + evId + "\",\"id\":\"" + evId + "\","
+                            + "\"baseImportance\":80,\"baseUrgency\":80,\"importanceRatePerMin\":0.0,"
+                            + "\"urgencyRatePerMin\":0.0,\"validMinutes\":10,\"rationale\":\"missing-cls\"}]}";
+                }
+                return "{\"scores\":[{\"eventId\":\"" + evId + "\",\"id\":\"" + evId + "\","
+                        + "\"baseImportance\":85,\"baseUrgency\":85,\"importanceRatePerMin\":0.0,"
+                        + "\"urgencyRatePerMin\":0.0,\"validMinutes\":10,\"rationale\":\"task-ok\","
+                        + "\"classification\":\"TASK\",\"fact_spans\":[]}]}";
+            });
+
+            Path modelCfg = writeCloudModelConfig(tempDir, cloud.url());
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
+                    stage3AConfig("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString(), null));
+            try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
+
+                String taskEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        receiveNode("group", ALLOWED_GROUP_ID, "100001", "m-a1-task",
+                                "2026-12-07T09:08:00Z", "2026-12-07T09:08:01Z", "请安排本周评审", null)),
+                        TIMEOUT).path("event_id").asText();
+
+                JsonNode done = pollProgress(harness, taskEv,
+                        n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(12));
+                assertEquals("DONE", done.path("state").asText());
+                assertTrue(cloud.callsFor("score_batch").size() >= 2,
+                        "scoreProtocolVersion=3 漏报 classification 必须触发有界修复");
+
+                JsonNode send = harness.sendAndReadJson(nextSendJson("group", ALLOWED_GROUP_ID), TIMEOUT);
+                assertEquals("send", send.path("type").asText(), "归类为 TASK 的普通请求应按原事件键执行并入队");
+
+                JsonNode status = harness.sendAndReadJson(wikiStatusJson("group", ALLOWED_GROUP_ID), TIMEOUT);
+                assertEquals(0, status.path("pending_count").asInt(), "纯 TASK 不得登记为事实或推进待办计数");
+
+                harness.closeStdin();
+                assertEquals(0, harness.waitForExit(TIMEOUT));
+            }
+        }
+    }
 }

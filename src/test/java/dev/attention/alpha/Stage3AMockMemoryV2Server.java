@@ -226,12 +226,14 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
             return;
         }
         ObjectNode resp = MAPPER.createObjectNode();
-        resp.put("status", "ok");
-        resp.put("schema_version", 2);
+        resp.put("api_major", 2);
+        resp.put("status", "TEXT_READY");
         resp.put("character_id", characterId);
         resp.put("stream_id", streamId);
         resp.put("retrieval_mode", "CELLS");
         resp.put("head_seq", seqGen.get());
+        ArrayNode caps = resp.putArray("capabilities");
+        MockMemoryV2Server.REQUIRED_CAPABILITIES.forEach(caps::add);
         sendJson(ex, 200, resp.toString());
     }
 
@@ -244,17 +246,18 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
                 ex.getRequestHeaders().getFirst("Authorization"), req));
         String sourceInstance = req.path("source_instance").asText("");
         String eventId = req.path("event_id").asText("");
-        String key = sourceInstance + "|" + eventId;
+        String key = sourceInstance + "\u0000" + eventId;
         ObjectNode existing = receiptsByKey.get(key);
         if (existing != null) {
             sendJson(ex, 200, existing.toString());
             return;
         }
-        String conv = req.path("context").path("conversation_id").asText("");
+        String conv = req.has("source_venue") ? req.path("source_venue").asText("")
+                : req.path("context").path("conversation_id").asText("");
         String speaker = req.path("speaker").asText("");
         String occurredAt = req.path("occurred_at").asText("2026-12-07T04:00:00Z");
         String content = req.path("content").asText("");
-        String recordId = sha256Hex(sourceInstance + "|" + eventId + "|" + content);
+        String recordId = MockMemoryV2Server.computeRecordId(sourceInstance, eventId);
         StoredRecord rec = new StoredRecord(recordId, conv, speaker, occurredAt,
                 "observation", "direct", content, List.of(Map.entry(recordId, 1L)));
         records.put(recordId, rec);
@@ -262,7 +265,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         changes.add(new ChangeItem(seq, "INGEST", recordId, 1L, null));
 
         ObjectNode receipt = MAPPER.createObjectNode();
-        receipt.put("state", "DURABLE");
+        receipt.put("status", "DURABLE");
         receipt.put("stream_id", streamId);
         receipt.put("record_id", recordId);
         receipt.put("revision", 1L);
@@ -280,7 +283,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
                 ex.getRequestHeaders().getFirst("Authorization"), req));
         String sourceInstance = req.path("source_instance").asText("");
         String eventId = req.path("event_id").asText("");
-        String key = sourceInstance + "|" + eventId;
+        String key = sourceInstance + "\u0000" + eventId;
         ObjectNode existing = receiptsByKey.get(key);
         if (existing != null) {
             sendJson(ex, 200, existing.toString());
@@ -293,7 +296,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         for (JsonNode sr : req.path("source_refs")) {
             srcRefs.add(Map.entry(sr.path("record_id").asText(""), sr.path("revision").asLong(1L)));
         }
-        String recordId = sha256Hex("cand|" + sourceInstance + "|" + eventId);
+        String recordId = MockMemoryV2Server.computeRecordId(sourceInstance, eventId);
         StoredRecord rec = new StoredRecord(recordId, conv, "MASTER", occurredAt,
                 req.path("kind").asText("summary"), "inferred", content, srcRefs);
         records.put(recordId, rec);
@@ -301,7 +304,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         changes.add(new ChangeItem(seq, "CANDIDATE", recordId, 1L, null));
 
         ObjectNode receipt = MAPPER.createObjectNode();
-        receipt.put("state", "DURABLE");
+        receipt.put("status", "DURABLE");
         receipt.put("stream_id", streamId);
         receipt.put("record_id", recordId);
         receipt.put("revision", 1L);
@@ -315,10 +318,10 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
             return;
         }
         Map<String, String> q = parseQuery(ex.getRequestURI().getRawQuery());
-        String key = q.getOrDefault("source_instance", "") + "|" + q.getOrDefault("event_id", "");
+        String key = q.getOrDefault("source_instance", "") + "\u0000" + q.getOrDefault("event_id", "");
         ObjectNode receipt = receiptsByKey.get(key);
         if (receipt == null) {
-            sendJson(ex, 404, "{\"code\":\"NOT_FOUND\"}");
+            sendJson(ex, 200, "{\"status\":\"NOT_FOUND\"}");
             return;
         }
         sendJson(ex, 200, receipt.toString());
@@ -339,7 +342,9 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
                 long seq = seqGen.incrementAndGet();
                 changes.add(new ChangeItem(seq, "REVOKE", g.recordId, g.revision, grantId));
                 ObjectNode resp = MAPPER.createObjectNode();
-                resp.put("state", "DURABLE");
+                resp.put("status", "DURABLE");
+                resp.put("record_id", g.recordId);
+                resp.put("revision", g.revision);
                 resp.put("grant_id", grantId);
                 resp.put("seq", seq);
                 sendJson(ex, 200, resp.toString());
@@ -348,7 +353,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
             sendJson(ex, 404, "{\"code\":\"NOT_FOUND\"}");
             return;
         }
-        String grantId = "grant-" + UUID.randomUUID();
+        String grantId = sha256Hex(req.path("source_instance").asText("") + ":" + req.path("event_id").asText(""));
         String rid = req.path("source_ref").path("record_id").asText("");
         long rev = req.path("source_ref").path("revision").asLong(1L);
         String target = req.path("target_conversation_id").asText("");
@@ -357,7 +362,9 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         long seq = seqGen.incrementAndGet();
         changes.add(new ChangeItem(seq, "GRANT", rid, rev, grantId));
         ObjectNode resp = MAPPER.createObjectNode();
-        resp.put("state", "DURABLE");
+        resp.put("status", "DURABLE");
+        resp.put("record_id", rid);
+        resp.put("revision", rev);
         resp.put("grant_id", grantId);
         resp.put("seq", seq);
         sendJson(ex, 200, resp.toString());
@@ -384,7 +391,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         long seq = seqGen.incrementAndGet();
         changes.add(new ChangeItem(seq, op, rid, rec.revision, null));
         ObjectNode resp = MAPPER.createObjectNode();
-        resp.put("state", "DURABLE");
+        resp.put("status", "DURABLE");
         resp.put("stream_id", streamId);
         resp.put("record_id", rid);
         resp.put("revision", rec.revision);
