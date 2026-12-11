@@ -62,6 +62,7 @@ final class AlphaQuestion {
   private final DeltaPlan plan;
   private final int attempts;
   private final String retrievalMode;
+  private final JsonNode prior;
   private final LinkedHashMap<AlphaEvidence.Ref, JsonNode> bodies = new LinkedHashMap<>();
   private final Set<AlphaEvidence.Ref> dependencies = new LinkedHashSet<>();
   private final LinkedHashMap<String, List<String>> queries = new LinkedHashMap<>();
@@ -70,7 +71,7 @@ final class AlphaQuestion {
 
   /** 固定一次问答运行所能访问的材料与模型配置。 */
   AlphaQuestion(AlphaQuestionMemory memory, AlphaModel model, ObjectNode target, ObjectNode promptContext,
-      Input input, DeltaPlan plan, int attempts, String retrievalMode) {
+      Input input, DeltaPlan plan, int attempts, String retrievalMode, JsonNode prior) {
     this.memory = memory;
     this.model = model;
     this.target = target;
@@ -80,6 +81,7 @@ final class AlphaQuestion {
     this.omittedDelta = plan.omitted();
     this.attempts = attempts;
     this.retrievalMode = retrievalMode;
+    this.prior = prior == null ? Json.obj() : prior;
     this.topics = new AlphaQuestionTopics(input.generation(), memory, input.allowed().keySet());
   }
 
@@ -171,9 +173,12 @@ final class AlphaQuestion {
   /** 收齐该轮的物理调用计数、时延和子问题检索记录。 */
   private ObjectNode complete(ObjectNode route, long started) {
     memory.counts(route);
-    route.put("foreground_elapsed_ms", (System.nanoTime() - started) / 1_000_000);
+    route.put("foreground_elapsed_ms",
+        prior.path("foreground_elapsed_ms").asLong() + (System.nanoTime() - started) / 1_000_000);
     route.set("queries", Json.M.valueToTree(queries));
-    route.set("model_calls", Json.M.valueToTree(calls));
+    var modelCalls = route.putArray("model_calls");
+    prior.path("model_calls").forEach(modelCalls::add);
+    calls.forEach(modelCalls::add);
     return route;
   }
 
@@ -371,7 +376,7 @@ final class AlphaQuestion {
       body.append(window);
       int length = count(window);
       offset += length;
-      if (expected != null && offset > expected) return null;
+      if (offset > 32768 || expected != null && offset > expected) return null;
       if (length < 16384 || expected != null && offset == expected)
         return expected == null || offset == expected ? body.toString() : null;
       var next = memory.read(List.of(ref), AlphaQuestionMemory.Use.SOURCE, false, offset, 16384).get(ref);

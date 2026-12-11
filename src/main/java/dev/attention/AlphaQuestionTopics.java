@@ -26,6 +26,7 @@ final class AlphaQuestionTopics {
   private final Set<AlphaEvidence.Ref> allowed;
   private final Map<String, Set<AlphaEvidence.Ref>> checked = new HashMap<>();
   private final Set<String> checking = new HashSet<>();
+  private final Set<String> openedTopics = new HashSet<>();
   private final Set<AlphaEvidence.Ref> visiblePages = new LinkedHashSet<>();
 
   /** 读取器只接收存储层已按当前受众和问题边界过滤的代。 */
@@ -47,7 +48,7 @@ final class AlphaQuestionTopics {
 
   /** 从同一代拿到已核验专题，正文内容由清单结构表示。 */
   JsonNode topic(String name) throws InterruptedException, AlphaQuestionMemory.Unavailable {
-    if (generation == null || !topicName(name) || open(name) == null) return null;
+    if (generation == null || !topicName(name) || !tryTopic(name)) return null;
     visiblePages.add(AlphaEvidence.Ref.read(generation.files().path(name).path("ref")));
     return generation.files().path(name).path("page");
   }
@@ -63,10 +64,22 @@ final class AlphaQuestionTopics {
     for (var entry : file.path("page").path("entries")) {
       String child = entry.path("name").asText("");
       if (child.matches("_index-[1-9][0-9]*-[1-9][0-9]*")) collect(child, entries, scanned);
-      else if (valid && topicName(child)) {
-        entries.add(Json.obj("name", child, "description", entry.path("description")));
+      else if (topicName(child)) {
+        if (valid) entries.add(Json.obj("name", child, "description", entry.path("description")));
+        else {
+          // 目录因其他子页失效时，仅使用能各自完成双份回读及原文授权检查的专题。
+          var opened = topic(child);
+          if (opened != null) entries.add(Json.obj("name", child, "description", opened.path("description")));
+        }
       }
     }
+  }
+
+  /** 目录失效后的独立回读与模型选页共用同一五页上限。 */
+  private boolean tryTopic(String name) throws InterruptedException, AlphaQuestionMemory.Unavailable {
+    if (!openedTopics.contains(name) && openedTopics.size() >= 5) return false;
+    openedTopics.add(name);
+    return open(name) != null;
   }
 
   /** 缓存本问的回读，拒绝循环和页面副本不一致。 */
@@ -134,13 +147,11 @@ final class AlphaQuestionTopics {
       if (!List.copyOf(leaves).equals(direct)) return null;
     }
     if (!allowed.containsAll(leaves) || !leaves.equals(Set.copyOf(references(exact.path("source_refs"))))) return null;
-    if (index) {
-      var refs = List.copyOf(leaves);
-      for (int i = 0; i < refs.size(); i += 128) {
-        var batch = refs.subList(i, Math.min(refs.size(), i + 128));
-        var cited = memory.read(batch, AlphaQuestionMemory.Use.PAGE, false, 0, 1);
-        for (var leaf : batch) if (!AlphaQuestion.direct(leaf, cited.get(leaf))) return null;
-      }
+    var refs = List.copyOf(leaves);
+    for (int i = 0; i < refs.size(); i += 128) {
+      var batch = refs.subList(i, Math.min(refs.size(), i + 128));
+      var cited = memory.read(batch, AlphaQuestionMemory.Use.PAGE, false, 0, 1);
+      for (var leaf : batch) if (!AlphaQuestion.direct(leaf, cited.get(leaf))) return null;
     }
     return leaves;
   }
