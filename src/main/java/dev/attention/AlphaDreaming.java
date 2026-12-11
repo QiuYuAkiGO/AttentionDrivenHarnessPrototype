@@ -1017,6 +1017,9 @@ final class AlphaDreaming {
           detail, frozen.generationId());
       ledger.update("INSERT INTO wiki_reject VALUES (?,?,?,?,?)",
           frozen.scopeKey(), frozen.generationId(), reason, detail, System.currentTimeMillis());
+      System.err.println(Json.str(Json.obj("level", "WARN", "code", "WIKI_REJECT",
+          "reason", reason, "generation_id", frozen.generationId(),
+          "scope_key", frozen.scopeKey(), "detail", detail)));
       int count = failures.merge(frozen.scopeKey(), 1, Integer::sum);
       long delayNanos = Math.min(Duration.ofMinutes(1).toNanos(),
           1_000_000_000L << Math.min(count, 6));
@@ -1163,9 +1166,8 @@ final class AlphaDreaming {
         throw new BuildFailure("MIXED_SPANS_MISSING", change.eventKey());
       var parts = new ArrayList<String>();
       for (var span : classified.spans()) {
-        int length = span[1] - span[0];
-        if (length <= 0) continue;
-        parts.add(readWindow(frozen, ref, span[0], length));
+        if (span[1] <= span[0]) continue;
+        parts.add(readSpan(frozen, ref, span[0], span[1]));
       }
       if (parts.isEmpty()) throw new BuildFailure("MIXED_SPANS_MISSING", change.eventKey());
       return String.join("\n", parts);
@@ -1205,6 +1207,23 @@ final class AlphaDreaming {
     return null;
   }
 
+  /** 按 Memory Reader 上限把单个 MIXED 事实区间切成连续窗口并逐窗校验码点数。 */
+  private String readSpan(Frozen frozen, AlphaEvidence.Ref ref, int start, int end)
+      throws SQLException, InterruptedException {
+    var text = new StringBuilder();
+    for (int cursor = start; cursor < end; ) {
+      int length = Math.min(16_384, end - cursor);
+      String chunk = readWindow(frozen, ref, cursor, length);
+      int got = chunk.codePointCount(0, chunk.length());
+      if (got != length)
+        throw new BuildFailure("MIXED_SHORT_READ",
+            "start=" + cursor + " expected=" + length + " got=" + got);
+      text.append(chunk);
+      cursor += length;
+    }
+    return text.toString();
+  }
+
   /** 读取完整原文；首窗恰好填满时继续按窗口读取，绝不把截断当完整材料。 */
   private String fullText(Frozen frozen, AlphaEvidence.Ref ref, JsonNode item)
       throws SQLException, InterruptedException {
@@ -1222,6 +1241,8 @@ final class AlphaDreaming {
   /** 以显式 start/length 读取同一精确 ref 的可引用窗口。 */
   private String readWindow(Frozen frozen, AlphaEvidence.Ref ref, int start, int length)
       throws SQLException, InterruptedException {
+    if (length < 1 || length > 16_384)
+      throw new BuildFailure("WINDOW_SIZE", "start=" + start + " length=" + length);
     var body = Json.obj("context", context(frozen), "targets", List.of(ref.json()),
         "kind", "HISTORY", "use", "CITE", "as_of_valid", frozen.occurredAt().toString(),
         "start", start, "length", length);
