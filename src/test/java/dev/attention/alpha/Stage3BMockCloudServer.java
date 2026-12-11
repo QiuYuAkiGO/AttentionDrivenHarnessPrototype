@@ -162,10 +162,94 @@ final class Stage3BMockCloudServer implements AutoCloseable {
     private String defaultResponseFor(String operation, JsonNode payload) {
         return switch (operation) {
             case "score_batch" -> buildScoreBatch(payload.path("input"));
+            case "select_topics" -> buildSelectTopics(payload);
+            case "assess_coverage" -> buildAssessCoverage(payload);
             case "dream_analyze" -> buildDreamAnalyze(payload);
             case "dream_organize" -> buildDreamOrganize(payload);
             default -> buildExecute(payload);
         };
+    }
+
+    /**
+     * 为合流后的 3A {@code select_topics} 步骤构造合法选页回包，供 QUESTION 顺利进入后续 {@code execute}。
+     *
+     * @param payload 请求协议载荷
+     * @return 合法选页 JSON
+     */
+    private String buildSelectTopics(JsonNode payload) {
+        ObjectNode root = MAPPER.createObjectNode();
+        ArrayNode parts = root.putArray("parts");
+        ObjectNode p = parts.addObject();
+        p.put("id", "p1");
+        p.put("text", payload.path("input").path("question").asText("问题"));
+        ArrayNode pages = p.putArray("pages");
+        JsonNode entries = payload.path("input").path("index_entries");
+        if (!entries.isArray()) {
+            entries = payload.path("input").path("topics");
+        }
+        if (entries.isArray() && !entries.isEmpty()) {
+            String first = entries.get(0).path("name").asText("");
+            if (!first.isBlank()) {
+                pages.add(first);
+            }
+        }
+        return root.toString();
+    }
+
+    /**
+     * 为合流后的 3A {@code assess_coverage} 步骤构造合法覆盖评估回包，复用已读专题或增量避免误报校验失败。
+     *
+     * @param payload 请求协议载荷
+     * @return 合法覆盖评估 JSON
+     */
+    private String buildAssessCoverage(JsonNode payload) {
+        ObjectNode root = MAPPER.createObjectNode();
+        ArrayNode parts = root.putArray("parts");
+        JsonNode input = payload.path("input");
+        JsonNode inParts = input.path("parts");
+        java.util.List<String> partIds = new java.util.ArrayList<>();
+        if (inParts.isArray() && !inParts.isEmpty()) {
+            for (JsonNode ip : inParts) {
+                partIds.add(ip.path("id").asText("p1"));
+            }
+        } else {
+            partIds.add("p1");
+        }
+        JsonNode pages = input.path("pages");
+        JsonNode deltas = input.path("deltas");
+        if (!deltas.isArray()) {
+            deltas = input.path("delta_records");
+        }
+        for (String pid : partIds) {
+            ObjectNode p = parts.addObject();
+            p.put("id", pid);
+            if (pages.isArray() && !pages.isEmpty() && pages.get(0).path("facts").isArray()
+                    && !pages.get(0).path("facts").isEmpty()) {
+                p.put("state", "SUPPORTED");
+                ArrayNode facts = p.putArray("facts");
+                ObjectNode f = facts.addObject();
+                f.put("name", pages.get(0).path("name").asText(""));
+                f.put("fact_index", 0);
+                p.putArray("delta_refs");
+                p.putNull("gap");
+            } else if (deltas.isArray() && !deltas.isEmpty()) {
+                p.put("state", "SUPPORTED");
+                p.putArray("facts");
+                ArrayNode drefs = p.putArray("delta_refs");
+                for (JsonNode d : deltas) {
+                    ObjectNode ref = drefs.addObject();
+                    ref.put("record_id", d.path("record_id").asText(""));
+                    ref.put("revision", d.path("revision").asLong(1L));
+                }
+                p.putNull("gap");
+            } else {
+                p.put("state", "GAP");
+                p.putArray("facts");
+                p.putArray("delta_refs");
+                p.put("gap", "缺少当前原文证据");
+            }
+        }
+        return root.toString();
     }
 
     private String buildScoreBatch(JsonNode input) {
