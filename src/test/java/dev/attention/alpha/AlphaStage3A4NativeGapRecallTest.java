@@ -101,8 +101,8 @@ class AlphaStage3A4NativeGapRecallTest {
         try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
              Stage3AMockCloudServer cloud = new Stage3AMockCloudServer()) {
             String targetGroup = groupConversationId(ALLOWED_GROUP_ID);
-            String summaryId = mem.seedNonDirectRecord(targetGroup, "summary", "derived", "派生摘要：内部秘密口径");
-            String impressionId = mem.seedNonDirectRecord(targetGroup, "impression", "derived", "派生印象：不可引用线索");
+            String summaryId = mem.seedNonDirectRecord(targetGroup, "summary", "inferred", "派生摘要：内部秘密口径");
+            String impressionId = mem.seedNonDirectRecord(targetGroup, "impression", "inferred", "派生印象：不可引用线索");
 
             cloud.setClassification("内部秘密口径是什么？", "QUESTION", List.of());
             cloud.setClassification("Memory故障时查什么？", "QUESTION", List.of());
