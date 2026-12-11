@@ -295,7 +295,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         }
         String recordId = sha256Hex("cand|" + sourceInstance + "|" + eventId);
         StoredRecord rec = new StoredRecord(recordId, conv, "MASTER", occurredAt,
-                req.path("kind").asText("summary"), "derived", content, srcRefs);
+                req.path("kind").asText("summary"), "inferred", content, srcRefs);
         records.put(recordId, rec);
         long seq = seqGen.incrementAndGet();
         changes.add(new ChangeItem(seq, "CANDIDATE", recordId, 1L, null));
@@ -368,7 +368,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
             return;
         }
         JsonNode req = readJson(ex);
-        String rid = req.path("source_ref").path("record_id").asText("");
+        String rid = req.has("record_id") ? req.path("record_id").asText("") : req.path("source_ref").path("record_id").asText("");
         String op = req.path("operation").asText("REPLACE");
         StoredRecord rec = records.get(rid);
         if (rec == null) {
@@ -385,6 +385,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         changes.add(new ChangeItem(seq, op, rid, rec.revision, null));
         ObjectNode resp = MAPPER.createObjectNode();
         resp.put("state", "DURABLE");
+        resp.put("stream_id", streamId);
         resp.put("record_id", rid);
         resp.put("revision", rec.revision);
         resp.put("seq", seq);
@@ -404,9 +405,12 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         }
         String targetConv = req.path("context").path("conversation_id").asText("");
         String use = req.path("use").asText("CITE");
+        // 按 0358280 OpenAPI 优先读取顶层 start/length，兼容 window 对象。
         JsonNode window = req.path("window");
-        int winStart = window.isObject() ? window.path("start").asInt(0) : 0;
-        int winLen = window.isObject() ? window.path("length").asInt(16_384) : 16_384;
+        int winStart = req.has("start") ? req.path("start").asInt(0)
+                : (window.isObject() ? window.path("start").asInt(0) : 0);
+        int winLen = req.has("length") ? req.path("length").asInt(16_384)
+                : (window.isObject() ? window.path("length").asInt(16_384) : 16_384);
 
         ObjectNode resp = MAPPER.createObjectNode();
         resp.put("stream_id", streamId);
@@ -417,33 +421,32 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
             boolean hasRev = t.has("revision") && !t.get("revision").isNull();
             long wantRev = hasRev ? t.get("revision").asLong() : -1L;
             StoredRecord rec = records.get(rid);
-            if (rec == null || !"ONLINE".equals(rec.status)) {
-                continue;
-            }
-            if (hasRev && rec.revision != wantRev) {
+            if (rec == null) {
+                ObjectNode nf = items.addObject();
+                nf.put("status", "NOT_FOUND");
+                nf.put("record_id", rid);
                 continue;
             }
             if (!isAuthorized(rec, targetConv, use)) {
                 continue;
             }
-            ObjectNode item = items.addObject();
-            item.put("record_id", rec.recordId);
-            item.put("revision", rec.revision);
-            item.put("status", rec.status);
-            item.put("kind", rec.kind);
-            item.put("basis", rec.basis);
-            item.put("citation_scope", targetConv);
-            item.put("occurred_at", rec.occurredAt);
-            item.put("assertion_active", true);
-            item.put("evidence_active", true);
-            item.put("content", sliceByCodepoints(rec.content, winStart, winLen));
-            item.put("total_codepoints", rec.content.codePointCount(0, rec.content.length()));
-            ArrayNode srefs = item.putArray("source_refs");
-            for (Map.Entry<String, Long> leaf : expandLeaves(rec)) {
-                ObjectNode sr = srefs.addObject();
-                sr.put("record_id", leaf.getKey());
-                sr.put("revision", leaf.getValue());
+            if (!"ONLINE".equals(rec.status)) {
+                ObjectNode tomb = items.addObject();
+                tomb.put("status", rec.status);
+                ObjectNode ref = tomb.putObject("ref");
+                ref.put("record_id", rec.recordId);
+                ref.put("revision", rec.revision);
+                continue;
             }
+            if (hasRev && rec.revision != wantRev) {
+                ObjectNode tomb = items.addObject();
+                tomb.put("status", "SOURCE_CHANGED");
+                ObjectNode ref = tomb.putObject("ref");
+                ref.put("record_id", rec.recordId);
+                ref.put("revision", rec.revision);
+                continue;
+            }
+            items.add(buildOnlineItem(rec, targetConv, use, sliceByCodepoints(rec.content, winStart, winLen)));
         }
         sendJson(ex, 200, resp.toString());
     }
@@ -460,6 +463,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
             return;
         }
         String targetConv = req.path("context").path("conversation_id").asText("");
+        String use = req.path("use").asText("CITE");
         int limit = req.path("limit").asInt(5);
         ObjectNode resp = MAPPER.createObjectNode();
         resp.put("stream_id", streamId);
@@ -471,15 +475,11 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
             if (count >= limit) {
                 break;
             }
-            ObjectNode item = items.addObject();
-            item.put("record_id", hit.recordId());
-            item.put("revision", hit.revision());
-            item.put("kind", hit.kind());
-            item.put("basis", hit.basis());
-            item.put("status", "ONLINE");
-            item.put("citation_scope", targetConv);
-            item.put("content", hit.content());
-            count++;
+            StoredRecord seeded = records.get(hit.recordId());
+            if (seeded != null) {
+                items.add(buildOnlineItem(seeded, targetConv, use, hit.content()));
+                count++;
+            }
         }
         for (StoredRecord rec : records.values()) {
             if (count >= limit) {
@@ -488,20 +488,60 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
             if (!"ONLINE".equals(rec.status) || !"observation".equals(rec.kind)) {
                 continue;
             }
-            if (!isAuthorized(rec, targetConv, "CITE")) {
+            if (!isAuthorized(rec, targetConv, use)) {
                 continue;
             }
-            ObjectNode item = items.addObject();
-            item.put("record_id", rec.recordId);
-            item.put("revision", rec.revision);
-            item.put("kind", rec.kind);
-            item.put("basis", rec.basis);
-            item.put("status", rec.status);
-            item.put("citation_scope", targetConv);
-            item.put("content", rec.content);
+            items.add(buildOnlineItem(rec, targetConv, use, rec.content));
             count++;
         }
+        ObjectNode assessment = resp.putObject("assessment");
+        assessment.put("state", items.isEmpty() ? "NOT_FOUND" : "DIRECT");
+        assessment.put("sufficient", !items.isEmpty());
+        assessment.put("absence_confirmed", false);
         sendJson(ex, 200, resp.toString());
+    }
+
+    /**
+     * 按 0358280 OpenAPI {@code Item} 契约构造 ONLINE 读/召回返回条目。
+     *
+     * @param rec        存储记录
+     * @param targetConv 目标受众会话 ID
+     * @param use        用途（{@code CITE} 或 {@code READ}）
+     * @param text       已按窗口切片的正文
+     * @return 符合 OpenAPI 的 {@code Item} JSON 节点
+     */
+    private ObjectNode buildOnlineItem(StoredRecord rec, String targetConv, String use, String text) {
+        ObjectNode item = MAPPER.createObjectNode();
+        ObjectNode ref = item.putObject("ref");
+        ref.put("record_id", rec.recordId);
+        ref.put("revision", rec.revision);
+        ArrayNode srefs = item.putArray("source_refs");
+        List<Map.Entry<String, Long>> leaves = expandLeaves(rec);
+        if (leaves.isEmpty()) {
+            srefs.add(ref.deepCopy());
+        } else {
+            for (Map.Entry<String, Long> leaf : leaves) {
+                ObjectNode sr = srefs.addObject();
+                sr.put("record_id", leaf.getKey());
+                sr.put("revision", leaf.getValue());
+            }
+        }
+        item.put("status", "ONLINE");
+        item.put("kind", rec.kind);
+        item.put("basis", rec.basis);
+        item.put("view", "L1");
+        item.put("text", text);
+        item.put("occurred_at", rec.occurredAt);
+        item.put("speaker", rec.speaker);
+        item.put("source_venue", rec.sourceVenue);
+        item.put("assertion_active", true);
+        item.put("evidence_active", true);
+        if ("READ".equals(use)) {
+            item.put("use", "READ");
+        } else {
+            item.put("citation_scope", targetConv);
+        }
+        return item;
     }
 
     private void handleCards(HttpExchange ex) throws IOException {
@@ -519,13 +559,15 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
             return;
         }
         Map<String, String> q = parseQuery(ex.getRequestURI().getRawQuery());
-        long after = Long.parseLong(q.getOrDefault("after_seq", "0"));
+        long after = Long.parseLong(q.getOrDefault("after", q.getOrDefault("after_seq", "0")));
+        long through = seqGen.get();
         ObjectNode resp = MAPPER.createObjectNode();
         resp.put("stream_id", streamId);
-        resp.put("head_seq", seqGen.get());
+        resp.put("through", through);
+        long nextAfter = after;
         ArrayNode items = resp.putArray("items");
         for (ChangeItem c : changes) {
-            if (c.seq() > after) {
+            if (c.seq() > after && c.seq() <= through) {
                 ObjectNode it = items.addObject();
                 it.put("seq", c.seq());
                 it.put("op", c.op());
@@ -534,8 +576,10 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
                 if (c.grantId() != null) {
                     it.put("grant_id", c.grantId());
                 }
+                nextAfter = c.seq();
             }
         }
+        resp.put("next_after", nextAfter);
         sendJson(ex, 200, resp.toString());
     }
 
