@@ -123,4 +123,58 @@ class AlphaStage3B3FreezeAndPreemptTest {
             }
         }
     }
+
+    /**
+     * 严格反例（#7 复验）：后台 {@code dream_analyze} 在桩端挂起 60 秒（远晚于前台 8 秒断言窗口），
+     * 投递前台消息后客户端必须真正取消在途后台请求并在 8 秒内完成前台处理，且之后放行的迟到后台结果不得发布。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void cancelsInFlightDreamBefore60sHoldExpiresAndDropsLateResponse(@TempDir Path tempDir) throws Exception {
+        try (Stage3BMockMemoryV2Server mem = new Stage3BMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
+             Stage3BMockCloudServer cloud = new Stage3BMockCloudServer()) {
+            CountDownLatch dreamEntered = new CountDownLatch(1);
+            CountDownLatch dreamRelease = new CountDownLatch(1);
+            // 后台挂起 60 秒，严禁依赖桩自动超时放行；前台必须在 8 秒内完成。
+            cloud.holdFirstOperation("dream_analyze", dreamEntered, dreamRelease, 60L);
+
+            Path modelCfg = writeCloudModelConfig(tempDir, cloud.url());
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
+                    stage3BConfig("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
+            try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
+
+                sendFactBatch(harness, "group", ALLOWED_GROUP_ID, "100001", "b3-strict", 32, 0);
+                assertTrue(dreamEntered.await(15, TimeUnit.SECONDS), "满 32 条后应进入 dream_analyze");
+
+                long fgStartNanos = System.nanoTime();
+                cloud.setClassification("严格抢占前台查询？", "QUESTION", List.of());
+                String fgEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        receiveNode("group", ALLOWED_GROUP_ID, "100002", "m-b3-strict-fg",
+                                "2026-12-07T08:15:00Z", "2026-12-07T08:15:01Z", "严格抢占前台查询？", null)),
+                        TIMEOUT).path("event_id").asText();
+
+                JsonNode fgDone = pollProgress(harness, fgEv,
+                        n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(8));
+                long fgElapsedMs = Duration.ofNanos(System.nanoTime() - fgStartNanos).toMillis();
+                assertEquals("DONE", fgDone.path("state").asText(),
+                        "前台必须在 60 秒后台挂起期间 8 秒内完成，以证明客户端真正取消了在途后台调用（实测 " + fgElapsedMs + "ms）");
+                assertTrue(fgElapsedMs < 8_000L, "前台耗时必须严格小于 8 秒，实际=" + fgElapsedMs + "ms");
+
+                // 前台完成后再放行被取消的旧后台请求，确认迟到回包不得提交候选或激活发布。
+                int candsBeforeLateRelease = mem.candidateRequests().size();
+                dreamRelease.countDown();
+                Thread.sleep(500);
+                assertEquals(candsBeforeLateRelease, mem.candidateRequests().size(),
+                        "被取消的旧 dream_analyze 迟到回包不得触发候选提交");
+
+                harness.closeStdin();
+                assertEquals(0, harness.waitForExit(TIMEOUT));
+            } finally {
+                dreamRelease.countDown();
+            }
+        }
+    }
 }
