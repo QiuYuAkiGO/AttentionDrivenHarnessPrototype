@@ -22,12 +22,44 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Alpha 会话进程，协调命令行输入、本地入账和 Memory 回执对账。 */
 final class AlphaSession {
-  private static final Pattern EVENT_ID = Pattern.compile("msg:[0-9a-f]{64}");
+  private static final Pattern EVENT_ID = Pattern.compile("(?:msg|cmd):[0-9a-f]{64}");
   private static final Set<String> STATUS_FIELDS = Set.of("op", "event_id");
   private static final String CONFLICT = "EVENT_ID_CONTENT_CONFLICT";
-  private static final Input EOF = new Input(null, null);
+  private static final Input EOF = new Input(null, null, 0);
   /** 标准输入队列的一项，表示已解码的行、读取失败或控制标记。 */
-  private record Input(String line, IOException failure) {}
+  private record Input(String line, IOException failure, long receivedNanos) {}
+
+  /** 有界输入队列，协调完整帧入队与空闲超时检查的时序。 */
+  private static final class InputQueue {
+    private final ArrayBlockingQueue<Input> queue = new ArrayBlockingQueue<>(32);
+    private Input pending;
+
+    /** 先在与超时检查共用的时序边界标记接收，再等待队列空间。 */
+    void put(String line, IOException failure) throws InterruptedException {
+      Input input;
+      synchronized (this) {
+        pending = new Input(line, failure, System.nanoTime());
+        input = pending;
+      }
+      queue.put(input);
+      synchronized (this) {
+        pending = null;
+      }
+    }
+
+    /** 由唯一账本线程按到达顺序取帧，最多等待一轮定时检查。 */
+    Input poll() throws InterruptedException { return queue.poll(100, TimeUnit.MILLISECONDS); }
+
+    /** 返回当前无等待帧的时刻，或任一尚未处理帧的最早接收时刻。 */
+    synchronized long idleCutoff() {
+      var head = queue.peek();
+      if (head != null && head != EOF) return head.receivedNanos();
+      return pending == null ? System.nanoTime() : pending.receivedNanos();
+    }
+
+    /** 排入流结束标志，使先前接收的帧仍按顺序处理。 */
+    void close() throws InterruptedException { queue.put(EOF); }
+  }
 
   /** 终止 Alpha 进程的契约错误，保存可公开的错误码和字段。 */
   static final class Fatal extends RuntimeException {
@@ -43,10 +75,11 @@ final class AlphaSession {
   private final AlphaLedger ledger;
   private final AlphaMemory memory;
   private final AlphaLedger.Binding binding;
+  private final AlphaForeground foreground;
   private boolean needsHandshake;
 
   /** 核对 Memory 与本地身份绑定，再恢复本地待写项的对账资格。 */
-  private AlphaSession(AlphaConfig config, AlphaLedger ledger, AlphaMemory memory)
+  private AlphaSession(AlphaConfig config, AlphaLedger ledger, AlphaMemory memory, AlphaModel model)
       throws SQLException, InterruptedException {
     this.config = config;
     this.ledger = ledger;
@@ -63,6 +96,8 @@ final class AlphaSession {
       binding = existing;
     }
     ledger.resetPendingSchedule();
+    foreground = new AlphaForeground(config, ledger, memory, binding, model);
+    foreground.noteChange(health.head());
   }
 
   /**
@@ -81,8 +116,12 @@ final class AlphaSession {
            var lock = file.tryLock()) {
         if (lock == null) throw new Fatal("LOCAL_STORAGE_UNAVAILABLE", "dataDirectory");
         try (var ledger = AlphaLedger.open(config.directory());
-             var memory = new AlphaMemory(config)) {
-          new AlphaSession(config, ledger, memory).serve();
+             var memory = new AlphaMemory(config);
+             var model = new AlphaModel(config)) {
+          var session = new AlphaSession(config, ledger, memory, model);
+          try (var foreground = session.foreground) {
+            session.serve();
+          }
         }
       }
       return 0;
@@ -101,19 +140,24 @@ final class AlphaSession {
     stdout.println(Json.str(Json.obj("type", "ready", "character_id", binding.character(),
         "stream_id", binding.stream())));
     // 输入可能长时间空闲。账本和投递仍由同一个线程推进，避免同键并发写入。
-    var queue = new ArrayBlockingQueue<Input>(32);
+    var queue = new InputQueue();
     Thread reader = Thread.startVirtualThread(() -> readInput(queue));
     try {
       while (true) {
-        Input input = queue.poll(100, TimeUnit.MILLISECONDS);
+        Input input = queue.poll();
         if (input == EOF) return;
         if (input != null) {
           if (input.failure() != null) throw new Fatal("INVALID_INPUT", "stdin");
+          foreground.expireSends(input.receivedNanos());
           JsonNode response = input.line() == null ? invalid("frame") : handle(input.line());
           stdout.println(Json.str(response));
+        } else {
+          // 优先按已收帧的时间结算，避免定时检查抢过队列里的有效回执。
+          foreground.expireSends(queue.idleCutoff());
         }
         var entry = ledger.nextPending(config);
         if (entry != null) reconcile(entry);
+        foreground.tick();
       }
     } finally {
       reader.interrupt();
@@ -121,7 +165,7 @@ final class AlphaSession {
   }
 
   /** 从标准输入读取完整行并排队，使输入等待与账本处理独立。 */
-  private static void readInput(ArrayBlockingQueue<Input> queue) {
+  private static void readInput(InputQueue queue) {
     var stdin = new BufferedInputStream(System.in);
     var line = new ByteArrayOutputStream();
     try {
@@ -129,30 +173,29 @@ final class AlphaSession {
         int next;
         while ((next = stdin.read()) != -1) {
           if (next == '\n') {
-            queue.put(decode(line));
+            queue.put(decode(line), null);
             line.reset();
           } else {
             line.write(next);
           }
         }
-        if (line.size() > 0) queue.put(decode(line));
+        if (line.size() > 0) queue.put(decode(line), null);
       } catch (IOException e) {
-        queue.put(new Input(null, e));
+        queue.put(null, e);
         return;
       }
-      queue.put(EOF);
+      queue.close();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     }
   }
 
   /** 解码单行 UTF-8 字节，保留损坏帧以便给该行返回校验错误。 */
-  private static Input decode(ByteArrayOutputStream line) {
+  private static String decode(ByteArrayOutputStream line) {
     try {
-      String text = UTF_8.newDecoder().decode(ByteBuffer.wrap(line.toByteArray())).toString();
-      return new Input(text, null);
+      return UTF_8.newDecoder().decode(ByteBuffer.wrap(line.toByteArray())).toString();
     } catch (CharacterCodingException e) {
-      return new Input(null, null);
+      return null;
     }
   }
 
@@ -169,6 +212,10 @@ final class AlphaSession {
       return switch (AlphaEvent.text(frame, "op")) {
         case "receive" -> receive(frame);
         case "status" -> status(frame);
+        case "progress" -> foreground.progress(frame);
+        case "next_send" -> foreground.nextSend(frame);
+        case "send_result" -> foreground.sendResult(frame);
+        case "grant", "revoke", "correct" -> control(frame, AlphaEvent.text(frame, "op"));
         default -> invalid("op");
       };
     } catch (AlphaEvent.InvalidInput e) {
@@ -181,9 +228,11 @@ final class AlphaSession {
     var event = AlphaEvent.admit(frame, config);
     if (event == null) return Json.obj("type", "ignored", "code", "OUT_OF_SCOPE");
     String key = event.key(event.messageId());
+    var attention = AlphaAttention.parse(frame, event, ledger);
     var existing = ledger.find(key);
     if (existing != null) {
-      if (existing.matches(event, event.ingest(config, null))) return existing.result("receive");
+      if (existing.matches(event, event.ingest(config, null))
+          && foreground.store.task(key).attention().equals(attention)) return existing.result("receive");
       ledger.markConflict(key);
       return result("receive", key, "CONFLICT").put("code", CONFLICT);
     }
@@ -195,9 +244,31 @@ final class AlphaSession {
             "revision", reply.details().path("revision"));
     }
     // 先提交原始身份和冻结请求，进程在 HTTP 调用前后中断都能恢复对账。
-    ledger.insert(key, event, event.ingest(config, reference));
+    ledger.insert(key, event, event.ingest(config, reference), attention);
+    foreground.preempt();
     post(ledger.find(key));
     return ledger.find(key).result("receive");
+  }
+
+  /** 受理并对账认证信封内的控制命令，同键保留原操作和载荷。 */
+  private JsonNode control(JsonNode frame, String operation) throws SQLException, InterruptedException {
+    var control = AlphaControl.admit(frame, config, operation);
+    if (control == null) return Json.obj("type", "ignored", "code", "OUT_OF_SCOPE");
+    String key = control.key();
+    var entry = ledger.find(key);
+    if (entry != null) {
+      if (entry.path().equals(control.path()) && AlphaLedger.persistedCommand(entry.request()).equals(control.request())
+          && ledger.matchesControlTime(control))
+        return entry.result(operation);
+      ledger.markConflict(key);
+      return result(operation, key, "CONFLICT").put("code", CONFLICT);
+    }
+    ledger.insert(control);
+    if (control.refusal() == null) {
+      if (!operation.equals("grant")) foreground.invalidate();
+      post(ledger.find(key));
+    }
+    return ledger.find(key).result(operation);
   }
 
   /** 只读查询事件状态，并对已移出白名单的会话隐藏其历史状态。 */
@@ -216,9 +287,9 @@ final class AlphaSession {
     if (needsHandshake && !verifyMemory(entry)) return;
     if (!entry.sent()) ledger.markSent(entry.key());
     var response = memory.ingest(entry);
-    var receipt = memory.receipt(entry.key(), response);
+    var receipt = memory.receipt(entry, response);
     if (receipt != null) {
-      ledger.complete(entry.key(), "DURABLE", receipt);
+      complete(entry, receipt);
     } else if (response.status() == 409 && response.code().equals(CONFLICT)) {
       ledger.complete(entry.key(), "CONFLICT", Json.obj("code", CONFLICT));
     } else if (response.status() >= 400 && response.status() < 500 && !response.code().isEmpty()) {
@@ -235,11 +306,11 @@ final class AlphaSession {
   private void reconcile(AlphaLedger.Entry entry) throws SQLException, InterruptedException {
     if (!verifyMemory(entry)) return;
     var response = memory.lookup(entry.key());
-    var receipt = memory.receipt(entry.key(), response);
+    var receipt = memory.receipt(entry, response);
     if (receipt != null) {
       // 绑定前的回执不能证明正文一致，交回同一路径让 Memory 判定重放。
       if (entry.sent() && receipt.path("seq").longValue() > binding.head())
-        ledger.complete(entry.key(), "DURABLE", receipt);
+        complete(entry, receipt);
       else post(entry);
     } else if (response.status() == 200 && response.body().path("status").asText().equals("NOT_FOUND")) {
       // 只有协议明确返回查无回执才可重投，HTTP 404 或查询失败仍保持待写。
@@ -248,6 +319,12 @@ final class AlphaSession {
       needsHandshake = response.status() == 0 || response.status() >= 500;
       ledger.defer(entry);
     }
+  }
+
+  /** 确认持久回执，并把权限与修订的水位传给后续前台读取。 */
+  private void complete(AlphaLedger.Entry entry, ObjectNode receipt) throws SQLException {
+    ledger.complete(entry.key(), "DURABLE", receipt);
+    if (entry.key().startsWith("cmd:")) foreground.noteChange(receipt.path("seq").longValue());
   }
 
   /**

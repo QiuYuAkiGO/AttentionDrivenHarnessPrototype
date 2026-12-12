@@ -65,6 +65,17 @@ final class AlphaMemory implements AutoCloseable {
     return new Health(stream.toLowerCase(java.util.Locale.ROOT), body.path("head_seq").longValue());
   }
 
+  /** 读取目标受众当前可引用的原文。 */
+  Response read(JsonNode query) throws InterruptedException {
+    return request("/v2/read", Json.str(query));
+  }
+
+  /** 在指定流和固定上界下读取变更页，首屏由服务端选择上界。 */
+  Response changes(String stream, long after, Long through) throws InterruptedException {
+    return request("/v2/changes?stream_id=" + encode(stream) + "&after=" + after
+        + (through == null ? "" : "&through=" + through), null);
+  }
+
   /** 使用固定写入源和事件键从 Memory 查询已有回执。 */
   Response lookup(String eventId) throws InterruptedException {
     return request("/v2/receipts?source_instance=" + encode(config.source()) + "&event_id=" + encode(eventId), null);
@@ -72,20 +83,39 @@ final class AlphaMemory implements AutoCloseable {
 
   /** 按账本记录的原路径和原载荷发送已冻结的写入请求。 */
   Response ingest(AlphaLedger.Entry entry) throws InterruptedException {
-    return request(entry.path(), entry.request());
+    return request(entry.path(), Json.str(AlphaLedger.persistedCommand(entry.request())), entry.path().startsWith(AlphaControl.GRANTS)
+        ? config.grantToken() : config.token());
   }
 
   /**
    * 确认响应是此事件的有效持久回执，并保留记录 ID、修订号和序号。
    * @return 校验通过的回执字段，或在响应不能证明持久化时返回 {@code null}
    */
-  ObjectNode receipt(String key, Response response) {
+  ObjectNode receipt(AlphaLedger.Entry entry, Response response) {
     JsonNode body = response.body();
     if (response.status() != 200 || !body.path("status").asText().equals("DURABLE")
-        || !body.path("record_id").asText().equals(recordId(key))
+        || !AlphaControl.RECORD_ID.matcher(body.path("record_id").asText()).matches()
         || !integer(body.path("revision"), 1) || !integer(body.path("seq"), 1)) return null;
-    return Json.obj("record_id", body.path("record_id"), "revision", body.path("revision"),
-        "seq", body.path("seq"));
+    String path = entry.path();
+    String record = body.path("record_id").asText();
+    long revision = body.path("revision").longValue();
+    var receipt = Json.obj("record_id", record, "revision", revision, "seq", body.path("seq"));
+    if (path.equals(AlphaLedger.INGEST)) return record.equals(recordId(entry.key())) ? receipt : null;
+    JsonNode command = Json.parse(entry.request());
+    if (path.equals(AlphaControl.CORRECTIONS)) {
+      long expected = command.path("expected_revision").longValue();
+      return record.equals(command.path("record_id").asText()) && revision - 1 == expected ? receipt : null;
+    }
+    String grant = body.path("grant_id").asText();
+    if (!AlphaControl.RECORD_ID.matcher(grant).matches()) return null;
+    if (path.equals(AlphaControl.GRANTS)) {
+      var ref = command.path("source_ref");
+      if (!record.equals(ref.path("record_id").asText()) || revision != ref.path("revision").longValue())
+        return null;
+    } else if (!path.equals(AlphaControl.GRANTS + "/" + grant + "/revoke")) {
+      return null;
+    }
+    return receipt.put("grant_id", grant);
   }
 
   // Memory v2 的记录 ID 沿用 v1 字符串转义，控制字符的十六进制字母为小写。
@@ -106,8 +136,13 @@ final class AlphaMemory implements AutoCloseable {
    * @param body 冻结的 POST 正文，为 {@code null} 时发送 GET
    */
   private Response request(String path, String body) throws InterruptedException {
+    return request(path, body, config.token());
+  }
+
+  /** 仅在对应的 Memory 路由绑定由本地配置选定的凭据。 */
+  private Response request(String path, String body, String token) throws InterruptedException {
     var request = HttpRequest.newBuilder(config.memory().resolve(path)).timeout(TIMEOUT)
-        .header("Authorization", "Bearer " + config.token());
+        .header("Authorization", "Bearer " + token);
     if (body == null) request.GET();
     else request.header("Content-Type", "application/json")
         .POST(HttpRequest.BodyPublishers.ofString(body));
@@ -132,7 +167,7 @@ final class AlphaMemory implements AutoCloseable {
   }
 
   /** 确认 JSON 字段是可由 long 表示且达到指定下限的整数。 */
-  private static boolean integer(JsonNode node, long min) {
+  static boolean integer(JsonNode node, long min) {
     return node.isIntegralNumber() && node.canConvertToLong() && node.longValue() >= min;
   }
 

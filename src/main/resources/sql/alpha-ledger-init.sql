@@ -1,5 +1,6 @@
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=FULL;
+PRAGMA foreign_keys=ON;
 
 CREATE TABLE IF NOT EXISTS binding (
   singleton INTEGER PRIMARY KEY CHECK (singleton=1),
@@ -16,3 +17,8 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE INDEX IF NOT EXISTS events_retry ON events(state, retry_at);
+
+CREATE TABLE IF NOT EXISTS control_identity (
+  event_id TEXT PRIMARY KEY REFERENCES events(event_id),
+  occurred_at TEXT NOT NULL
+);

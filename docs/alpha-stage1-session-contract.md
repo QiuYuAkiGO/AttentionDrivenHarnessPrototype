@@ -1,6 +1,6 @@
 # Alpha 阶段一 · 会话接入与 Memory v2 持久回执契约
 
-开发分支 `codex/alpha-stage1-session`，起点 `main@435b1667`。独立 Memory 服务固定为 `a32faca8`。本阶段把白名单内的一条渠道原文变成一个可恢复的 Memory 引用。前台调度从已经取得持久回执的事件接手。以下各节分别给出功能点的入口、出口和失败语义，供测试方独立设计案例。
+开发分支 `codex/alpha-stage1-session`，起点 `main@435b1667`。独立 Memory 服务以 `a32faca8` 为补丁起点，使用与 Alpha 配套的 MASTER 版 JAR。本阶段把白名单内的一条渠道原文变成一个可恢复的 Memory 引用。前台调度从已经取得持久回执的事件接手。以下各节分别给出功能点的入口、出口和失败语义。后续多任务共用一个 MASTER，以共享前缀构造短时上下文分支。接口收口、历史技术债及升级验收见[单 MASTER 与 Memory v2 过渡契约](alpha-master-memory-contract.md)。
 
 ## 1. Alpha 进程入口
 
@@ -40,7 +40,7 @@
 
 ## 4. 原文映射与先落账后写入
 
-群会话标识为 `group:onebot:<account_id>:<chat_id>`；私聊为 `c2c:onebot:<account_id>:<chat_id>`。Memory 的 `context` 使用配置角色，`conversation_id` 和 `session_id` 均取该会话标识，`actor_id=sender_id`，`role=ROUTER`。仅私聊附 `qq={account_id,peer_id:chat_id}`。
+群会话标识为 `group:onebot:<account_id>:<chat_id>`；私聊为 `c2c:onebot:<account_id>:<chat_id>`。Memory 的 `context.character_id` 取配置的角色主体。每次写入均使用 `context.role=MASTER`，`conversation_id` 和 `session_id` 均取该会话标识，`actor_id=sender_id`。仅私聊附 `qq={account_id,peer_id:chat_id}`。
 
 同一原消息的稳定事件 ID 是 `msg:` 加小写十六进制 SHA-256。哈希输入依次为会话标识的 UTF-8 字节、单个换行字节 `0x0a`、原始 `message_id` 的 UTF-8 字节。标识中已含平台、账号、会话类型及会话 ID；`msg:` 表示原文入账操作。正文和接收时刻不参与造键。
 
@@ -66,7 +66,7 @@
 
 ## 6. 重投与同键异内容
 
-先按稳定键找本地首次接受的消息。比较账号、会话、发言者、原消息 ID、发生时刻、正文及可选的原始回复关系。时刻按同一瞬间比较，正文按原字串比较；JSON 对象键顺序和重投的接收时间不参与比较。重投复用第一次冻结的请求，包括当时解析的引用。
+先按稳定键找本地首次接受的消息。比较账号、会话、发言者、原消息 ID、发生时刻、正文及可选的原始回复关系。时刻按同一瞬间比较，正文按原字串比较；JSON 对象键顺序和重投的接收时间不参与比较。重投复用第一次冻结的请求，包括当时解析的引用。升级后的历史请求比较与重发仅转换本地旧请求中的调用角色，适用条件见[单 MASTER 与 Memory v2 过渡契约](alpha-master-memory-contract.md)第 4 节。
 
 同键同内容返回当前状态。已有 DURABLE 时沿用原回执，不再次写入 Memory 或重复建立工作项。同键异内容给该次请求返回 CONFLICT，并持久记录碰撞；不覆盖、取消或改写原命令与已有回执。此后 status 仍给原命令的状态，并附 `conflict_seen:true`；没有碰撞时省略该字段。若首次 POST 就被远端以同键异内容拒绝，本地原命令本身停在 CONFLICT。并发重投也由同一稳定键约束。合法编辑和撤回在阶段二用独立操作键及 `expected_revision` 走 `/v2/corrections`。
 
@@ -74,6 +74,6 @@
 
 再次从同一 CLI、同一工作目录配置启动，先重新握手并核对绑定，才恢复已准入的会话、稳定键、冻结命令、待办和回执。遇到待写项，走第 5 节的查收据流程，包括本地已提交而网络写入尚未发出的窗口。已获回执但本地更新未完成的项由原回执补齐；已完成、被拒绝、发生冲突的项保持原结果。可执行工作项与回执一同落账，恢复不产生第二项。若白名单缩小，原先准入但现在被排除的待办保留在本地，不再向 Memory 或下游派发。恢复不依赖渠道重新发送历史。
 
-阶段二的发送端沿用各会话的稳定动作键、目标会话及冻结正文。渠道成功时记录其 `message_id`。真实发送结果无法唯一对账时保留“送达待核对”，与这里可按事件键查询的 Memory 回执分别处理。外部消息发送、焦点抢占、模型调用和作者授撤权的出入口在阶段二冻结。
+阶段二的发送端按动作键把入队时冻结的正文交给目标会话的适配器。成功回执中的 `message_id` 即为发送凭据。交付后超过 10 秒仍无有效回执，动作终止为 FAILED，记一次 ERROR。渠道交付的计时与终态见[阶段二契约](alpha-stage2-foreground-contract.md)。本阶段对 Memory 入账仍按事件键查回执。
 
-固定依赖的字段、状态码与响应结构见 [Memory v2 OpenAPI](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/a32faca8c609264787957513a256115f18a381a1/contracts/v2/openapi.json)。
+基础字段与回执结构见[补丁前的 Memory v2 OpenAPI](https://github.com/QiuYuAkiGO/AttentionDrivenHarnessPrototype/blob/a32faca8c609264787957513a256115f18a381a1/contracts/v2/openapi.json)。
