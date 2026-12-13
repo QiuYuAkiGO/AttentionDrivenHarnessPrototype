@@ -334,10 +334,15 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
                 assertTrue(afterRevoke.path("pending_count").asInt(0) > 0,
                         "运行中撤权必须立即被目标群后台整理登记（wiki_status.pending_count > 0），实际=" + afterRevoke);
 
-                // 4) 目标群再次提问调用 read_topics，主线程强断言确实取过材料且不再包含已撤权私聊原文。
+                // 4) 目标群再次提问：先核对 user.directory 中依赖已失效的 shared-info 不再可见，
+                // 再按 02 §3 用 pages=[] 调 read_topics 取得 MATERIAL，主线程强断言确实取数且不含已撤权私聊原文。
                 String qReadId = cloud.nextCallId();
-                cloud.enqueueForeground(toolCallResponse(qReadId, "read_topics", Map.of(
-                        "parts", List.of(Map.of("part_id", "chk", "question", "查共享信息", "pages", List.of("shared-info"))))));
+                AtomicReference<String> postRevokeFirstUser = new AtomicReference<>("");
+                cloud.enqueueForeground(req -> {
+                    postRevokeFirstUser.set(req.firstUserContent());
+                    return toolCallResponse(qReadId, "read_topics", Map.of(
+                            "parts", List.of(Map.of("part_id", "chk", "question", "查共享信息", "pages", List.of()))));
+                });
                 cloud.enqueueForeground(req -> {
                     JsonNode last = req.lastMessage();
                     if ("tool".equals(last.path("role").asText()) && qReadId.equals(last.path("tool_call_id").asText())) {
@@ -353,10 +358,15 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
                         n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
                 assertEquals(1, qDone.path("interaction").path("read_topics_calls").asInt(),
                         "末次群问必须真实完成一次 read_topics 取数");
+                JsonNode firstUserJson = AlphaProcessHarness.MAPPER.readTree(postRevokeFirstUser.get());
+                for (JsonNode dirItem : firstUserJson.path("directory")) {
+                    assertNotEquals("shared-info", dirItem.path("name").asText(),
+                            "撤权后依赖已失效的旧专题页 shared-info 不得再出现在可见目录中");
+                }
                 assertTrue(postRevokeWikiToolContent.get().contains("\"MATERIAL\""),
-                        "末次 read_topics 必须返回 MATERIAL");
+                        "末次 read_topics(pages=[]) 必须返回 MATERIAL");
                 assertFalse(postRevokeWikiToolContent.get().contains(privateSecret),
-                        "撤权后目标群 read_topics 返回的专题事实与原文中绝不得再出现已撤权私聊原文");
+                        "撤权后目标群 read_topics 返回材料中绝不得再出现已撤权私聊原文");
 
                 harness.closeStdin();
                 assertEquals(0, harness.waitForExit(TIMEOUT));
