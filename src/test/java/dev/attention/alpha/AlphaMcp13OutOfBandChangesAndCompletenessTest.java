@@ -503,19 +503,23 @@ class AlphaMcp13OutOfBandChangesAndCompletenessTest {
                         "Alpha 必须从 /v2/changes 实际拉取到覆盖两条跨进程撤回的变更页");
                 releaseActive.countDown();
 
-                // 4) 投递正常消息 C 并等其入队且完成后台归纳，以此给足后台调度运行窗口。
+                // 4) 投递正常消息 C 并显式断言其已 QUEUED 与 RECORDED，避免 pollProgress 超时掩盖失败。
                 JsonNode recvC = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         groupReceiveNode("m-m13-oobr-c", "正常消息C",
                                 "2026-12-13T17:40:10Z", "2026-12-13T17:40:11Z")),
                         TIMEOUT);
                 String evC = recvC.path("event_id").asText();
-                pollProgress(harness, evC,
+                JsonNode progC = pollProgress(harness, evC,
                         n -> "QUEUED".equals(n.path("interaction").path("outcome").asText())
                                 && "RECORDED".equals(n.path("interaction").path("analysis").asText()),
                         Duration.ofSeconds(15));
+                assertEquals("QUEUED", progC.path("interaction").path("outcome").asText(), "正常消息 C 必须成功入队");
+                assertEquals("RECORDED", progC.path("interaction").path("analysis").asText(), "正常消息 C 必须完成归纳");
 
-                // 核对仅消息 C 产生了外发动作，A/B 均无外发。
+                // 核对唯一待发动作的 action_key 严格归属于消息 C（A/B 均无外发）。
                 JsonNode send = harness.sendAndReadJson(nextSendJson(), TIMEOUT);
+                assertEquals("send", send.path("type").asText());
+                assertEquals(evC + "/message", send.path("action_key").asText(), "唯一外发动作必须严格归属于正常消息 C");
                 assertEquals("后续正常消息回复。", send.path("content").asText());
                 assertEquals("empty", harness.sendAndReadJson(nextSendJson(), TIMEOUT).path("type").asText());
 
