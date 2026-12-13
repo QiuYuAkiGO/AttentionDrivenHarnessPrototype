@@ -221,6 +221,23 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
     }
 
     /**
+     * 模拟其他进程在 Memory 侧直接撤销指定授权并写入 {@code /v2/changes} 变更流（不经 Alpha 本地控制帧）。
+     *
+     * @param grantId 待撤销的授权 ID
+     * @return 变更流中新生成的序号
+     */
+    long revokeGrantOutOfBand(String grantId) {
+        StoredGrant g = grants.get(grantId);
+        if (g == null) {
+            throw new IllegalArgumentException("未知 grantId: " + grantId);
+        }
+        g.active = false;
+        long seq = seqGen.incrementAndGet();
+        changes.add(new ChangeItem(seq, "REVOKE", g.recordId, g.revision, grantId));
+        return seq;
+    }
+
+    /**
      * 预置一条不属于正常观察消息的派生/印象候选，使 {@code /v2/recall} 与 {@code /v2/read} 可返回供验证过滤逻辑。
      *
      * @param conversationId 所属会话 ID

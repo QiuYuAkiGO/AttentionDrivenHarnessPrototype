@@ -1,0 +1,318 @@
+package dev.attention.alpha;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static dev.attention.alpha.AlphaMcpMockCloudServer.toolCallResponse;
+import static dev.attention.alpha.AlphaMcpTestSupport.*;
+import static dev.attention.alpha.AlphaTestSupport.*;
+import static dev.attention.alpha.Stage2TestSupport.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * {@code alpha-tools/1} 核心契约 M13：其他进程经 {@code /v2/changes} 发出的外部撤权通知
+ * （受影响在途分支取消、无关来源不误杀、已入队动作照常交付）以及 {@code read_topics.incomplete}
+ * 完整性判定（当前提问单列不得误报 {@code incomplete=true}，确有更早未覆盖材料时报告 {@code true}）。
+ *
+ * <p>对应规范 {@code 01-alpha.md} §3.1、{@code 02-mcp.md} §3.2。
+ */
+class AlphaMcp13OutOfBandChangesAndCompletenessTest {
+
+    /**
+     * 正例：目标群在途分支经 {@code read_topics} 读到已授权私聊原文后，
+     * 由其他进程直接在 Memory 侧撤销授权（仅通过 {@code /v2/changes} 暴露，不发本地 {@code revoke} 帧）；
+     * Alpha 同流变更游标必须独立感知撤权、废弃旧分支（迟到回复不得提交），
+     * 重排新分支重新 {@code read_topics} 后不再含已撤权私聊原文并完成回复。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void outOfBandChangesRevokeCancelsAffectedInFlightBranchAndReanswers(@TempDir Path tempDir) throws Exception {
+        try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
+             AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
+            String privateSecret = "OOB_REVOKED_SECRET_M13";
+            String groupConv = groupConversationId(ALLOWED_GROUP_ID);
+            CountDownLatch preReadDone = new CountDownLatch(1);
+            CountDownLatch oobRevoked = new CountDownLatch(1);
+            AtomicReference<String> preToolContent = new AtomicReference<>("");
+            AtomicReference<String> postToolContent = new AtomicReference<>("");
+
+            cloud.setBranchFallback("background_analysis", req ->
+                    toolCallResponse(cloud.nextCallId(), "submit_analysis", Map.of(
+                            "kind", "FACT", "fact_spans", List.of())));
+            // 私聊入站静默。
+            cloud.enqueueForeground(toolCallResponse(cloud.nextCallId(), "finish_without_reply", Map.of()));
+
+            // 群聊旧分支：read_topics 真实读到私聊原文后阻塞等待外部撤权，随后返回迟到旧回复。
+            String preReadId = cloud.nextCallId();
+            cloud.enqueueForeground(toolCallResponse(preReadId, "read_topics", Map.of(
+                    "parts", List.of(Map.of("part_id", "p1", "question", "查外部撤权", "pages", List.of())))));
+            cloud.enqueueForeground(req -> {
+                JsonNode last = req.lastMessage();
+                if ("tool".equals(last.path("role").asText()) && preReadId.equals(last.path("tool_call_id").asText())) {
+                    preToolContent.set(last.path("content").asText(""));
+                }
+                preReadDone.countDown();
+                try {
+                    oobRevoked.await(15, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return toolCallResponse(cloud.nextCallId(), "reply_current",
+                        Map.of("text", "外部撤权后绝不得提交的旧分支泄漏：" + privateSecret));
+            });
+
+            // 撤权后重排新分支：再次 read_topics 确认不再含已撤权原文，然后回复。
+            String postReadId = cloud.nextCallId();
+            cloud.enqueueForeground(toolCallResponse(postReadId, "read_topics", Map.of(
+                    "parts", List.of(Map.of("part_id", "p1", "question", "查外部撤权", "pages", List.of())))));
+            cloud.enqueueForeground(req -> {
+                JsonNode last = req.lastMessage();
+                if ("tool".equals(last.path("role").asText()) && postReadId.equals(last.path("tool_call_id").asText())) {
+                    postToolContent.set(last.path("content").asText(""));
+                }
+                return toolCallResponse(cloud.nextCallId(), "reply_current",
+                        Map.of("text", "外部撤权生效后已按新受众上下文回复。"));
+            });
+
+            Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
+                    mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString()));
+
+            try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
+
+                JsonNode privRecv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        receiveNode("private", ALLOWED_PRIVATE_PEER_ID, ALLOWED_PRIVATE_PEER_ID, "m-m13-priv",
+                                "2026-12-13T17:00:00Z", "2026-12-13T17:00:01Z", privateSecret, null)),
+                        TIMEOUT);
+                pollProgress(harness, privRecv.path("event_id").asText(),
+                        n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText())
+                                && "RECORDED".equals(n.path("interaction").path("analysis").asText()),
+                        Duration.ofSeconds(15));
+
+                JsonNode grantResp = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        grantNode("m-m13-grant", privRecv.path("record_id").asText(),
+                                privRecv.path("revision").asLong(), groupConv, "CITE", "跨进程撤权测试",
+                                "2026-12-13T17:00:05Z")),
+                        TIMEOUT);
+                String grantId = grantResp.path("grant_id").asText();
+
+                String qEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        groupReceiveNode("m-m13-q", "群里能看到私聊共享吗？",
+                                "2026-12-13T17:01:00Z", "2026-12-13T17:01:01Z")),
+                        TIMEOUT).path("event_id").asText();
+                assertTrue(preReadDone.await(10, TimeUnit.SECONDS), "应先在旧分支完成 read_topics");
+
+                // 不发送本地 revoke 帧，仅模拟其他进程直接在 Memory 侧撤权并推进 /v2/changes。
+                mem.revokeGrantOutOfBand(grantId);
+                // 等待短暂窗口让同流变更游标拉取 /v2/changes 后再释放旧分支迟到回复。
+                Thread.sleep(1_500);
+                oobRevoked.countDown();
+
+                JsonNode queued = pollProgress(harness, qEv,
+                        n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()),
+                        Duration.ofSeconds(20));
+                assertEquals("QUEUED", queued.path("interaction").path("outcome").asText());
+                assertTrue(preToolContent.get().contains(privateSecret), "撤权前旧分支应真实读到授权私聊");
+                assertTrue(postToolContent.get().contains("\"MATERIAL\""));
+                assertFalse(postToolContent.get().contains(privateSecret),
+                        "外部撤权后重排新分支 read_topics 绝不得再含已撤权私聊原文");
+
+                JsonNode next = harness.sendAndReadJson(nextSendJson(), TIMEOUT);
+                assertEquals("外部撤权生效后已按新受众上下文回复。", next.path("content").asText());
+
+                harness.closeStdin();
+                assertEquals(0, harness.waitForExit(TIMEOUT));
+            }
+        }
+    }
+
+    /**
+     * 对照反例：其他进程经 {@code /v2/changes} 撤销与当前分支无关的来源授权时，
+     * 正在推理的群聊分支不得被误取消重排；且已入队动作在后续收到外部撤权时仍照常交付。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void unrelatedOutOfBandRevokeDoesNotCancelBranchAndQueuedActionStillDelivers(@TempDir Path tempDir)
+            throws Exception {
+        try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
+             AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
+            String unrelatedSecret = "UNRELATED_PRIVATE_M13";
+            String otherGroupConv = groupConversationId("999888777");
+            CountDownLatch fgEntered = new CountDownLatch(1);
+            CountDownLatch releaseFg = new CountDownLatch(1);
+
+            cloud.enqueueForeground(toolCallResponse(cloud.nextCallId(), "finish_without_reply", Map.of()));
+            // 群聊正常分支：不读取任何无关私聊，阻塞等待无关外部撤权发出后继续完成（仅 1 次前台模型调用）。
+            cloud.enqueueForeground(req -> {
+                fgEntered.countDown();
+                try {
+                    releaseFg.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return toolCallResponse(cloud.nextCallId(), "reply_current",
+                        Map.of("text", "无关撤权未打断原分支。"));
+            });
+
+            Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
+                    mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString()));
+
+            try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
+
+                JsonNode privRecv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        receiveNode("private", ALLOWED_PRIVATE_PEER_ID, ALLOWED_PRIVATE_PEER_ID, "m-m13-unrel-priv",
+                                "2026-12-13T17:10:00Z", "2026-12-13T17:10:01Z", unrelatedSecret, null)),
+                        TIMEOUT);
+                pollProgress(harness, privRecv.path("event_id").asText(),
+                        n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
+                // 授权给另一个无关群会话。
+                JsonNode grantResp = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        grantNode("m-m13-unrel-grant", privRecv.path("record_id").asText(),
+                                privRecv.path("revision").asLong(), otherGroupConv, "CITE", "无关群授权",
+                                "2026-12-13T17:10:05Z")),
+                        TIMEOUT);
+                String unrelatedGrantId = grantResp.path("grant_id").asText();
+
+                String qEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        groupReceiveNode("m-m13-unrel-q", "今天天气怎么样？",
+                                "2026-12-13T17:11:00Z", "2026-12-13T17:11:01Z")),
+                        TIMEOUT).path("event_id").asText();
+                assertTrue(fgEntered.await(10, TimeUnit.SECONDS));
+
+                // 外部撤销无关授权，等待游标拉取后放行原分支。
+                mem.revokeGrantOutOfBand(unrelatedGrantId);
+                Thread.sleep(1_200);
+                releaseFg.countDown();
+
+                JsonNode queued = pollProgress(harness, qEv,
+                        n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
+                assertEquals("QUEUED", queued.path("interaction").path("outcome").asText());
+                assertEquals(2, cloud.requestsForBranch("foreground").size(),
+                        "无关来源撤权不得取消原分支或导致重排（私聊 1 次 + 当前群问 1 次）");
+
+                JsonNode next = harness.sendAndReadJson(nextSendJson(), TIMEOUT);
+                assertEquals("无关撤权未打断原分支。", next.path("content").asText());
+
+                harness.closeStdin();
+                assertEquals(0, harness.waitForExit(TIMEOUT));
+            }
+        }
+    }
+
+    /**
+     * 正反例（{@code read_topics.incomplete} 完整性判定）：
+     * 1) 此前所有群消息均已完成归纳且在 8 条增量窗内、仅当前提问本身尚待归纳时，
+     * {@code read_topics(pages=[])} 必须返回 {@code incomplete=false}（当前问题单列）；
+     * 2) 当此前存在超过 8 条上限的更早未覆盖材料时，{@code read_topics(pages=[])} 必须返回 {@code incomplete=true}。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void readTopicsIncompleteExcludesCurrentQuestionAndFlagsEarlierUncoveredMaterial(@TempDir Path tempDir)
+            throws Exception {
+        try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
+             AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
+            AtomicReference<JsonNode> completeResult = new AtomicReference<>();
+            AtomicReference<JsonNode> incompleteResult = new AtomicReference<>();
+
+            cloud.setBranchFallback("background_analysis", req ->
+                    toolCallResponse(cloud.nextCallId(), "submit_analysis", Map.of(
+                            "kind", "FACT", "fact_spans", List.of())));
+            cloud.setBranchFallback("foreground", req ->
+                    toolCallResponse(cloud.nextCallId(), "finish_without_reply", Map.of()));
+
+            Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
+                    mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString()));
+
+            try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
+
+                // 场景 1：仅 1 条已归纳的先导事实，无更早未覆盖材料。
+                String f1 = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        groupReceiveNode("m-m13-inc-f1", "先导事实一：周五下午两点评审。",
+                                "2026-12-13T17:20:00Z", "2026-12-13T17:20:01Z")),
+                        TIMEOUT).path("event_id").asText();
+                pollProgress(harness, f1,
+                        n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText())
+                                && "RECORDED".equals(n.path("interaction").path("analysis").asText()),
+                        Duration.ofSeconds(15));
+
+                String readId1 = cloud.nextCallId();
+                cloud.enqueueForeground(toolCallResponse(readId1, "read_topics", Map.of(
+                        "parts", List.of(Map.of("part_id", "p1", "question", "周五几点评审？", "pages", List.of())))));
+                cloud.enqueueForeground(req -> {
+                    try {
+                        completeResult.set(AlphaProcessHarness.MAPPER.readTree(req.lastMessage().path("content").asText()));
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                    return toolCallResponse(cloud.nextCallId(), "reply_current", Map.of("text", "周五下午两点。"));
+                });
+
+                String q1 = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        groupReceiveNode("m-m13-inc-q1", "周五几点评审？",
+                                "2026-12-13T17:20:10Z", "2026-12-13T17:20:11Z")),
+                        TIMEOUT).path("event_id").asText();
+                pollProgress(harness, q1,
+                        n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
+                assertNotNull(completeResult.get());
+                assertFalse(completeResult.get().path("incomplete").asBoolean(true),
+                        "此前材料齐全且仅当前提问待归类时，read_topics.incomplete 必须为 false");
+
+                // 场景 2：继续灌入 10 条历史消息（超过整问 8 条增量上限），随后提问并核对 incomplete=true。
+                for (int i = 1; i <= 10; i++) {
+                    String ev = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                            groupReceiveNode("m-m13-over-" + i, "补充记录#" + i + "：场地规则细节说明。",
+                                    String.format("2026-12-13T17:21:%02dZ", i),
+                                    String.format("2026-12-13T17:21:%02dZ", i))),
+                            TIMEOUT).path("event_id").asText();
+                    pollProgress(harness, ev,
+                            n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
+                }
+
+                String readId2 = cloud.nextCallId();
+                cloud.enqueueForeground(toolCallResponse(readId2, "read_topics", Map.of(
+                        "parts", List.of(Map.of("part_id", "p2", "question", "查全部补充记录", "pages", List.of())))));
+                cloud.enqueueForeground(req -> {
+                    try {
+                        incompleteResult.set(AlphaProcessHarness.MAPPER.readTree(req.lastMessage().path("content").asText()));
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                    return toolCallResponse(cloud.nextCallId(), "reply_current", Map.of("text", "记录较多，部分未装入。"));
+                });
+
+                String q2 = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        groupReceiveNode("m-m13-inc-q2", "把前面全部补充记录汇总一下",
+                                "2026-12-13T17:22:00Z", "2026-12-13T17:22:01Z")),
+                        TIMEOUT).path("event_id").asText();
+                pollProgress(harness, q2,
+                        n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
+                assertNotNull(incompleteResult.get());
+                assertTrue(incompleteResult.get().path("incomplete").asBoolean(false),
+                        "确有超出 8 条增量上限的更早未覆盖材料时，read_topics.incomplete 必须为 true");
+
+                harness.closeStdin();
+                assertEquals(0, harness.waitForExit(TIMEOUT));
+            }
+        }
+    }
+}
