@@ -128,6 +128,8 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
 
     private final List<ScriptedRecallHit> extraRecallHits = new CopyOnWriteArrayList<>();
     private volatile boolean unavailable;
+    private final java.util.concurrent.atomic.AtomicInteger remainingRecallFailures =
+            new java.util.concurrent.atomic.AtomicInteger(0);
 
     /**
      * 启动绑定到回环随机端口的阶段 3A 模拟 Memory v2 服务器。
@@ -181,6 +183,15 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
      */
     void setUnavailable(boolean unavailable) {
         this.unavailable = unavailable;
+    }
+
+    /**
+     * 设置后续若干次 {@code /v2/recall} 请求返回 HTTP 503，用于精确验证只读依赖暂时故障重试。
+     *
+     * @param count 返回 503 的连续次数
+     */
+    void failNextRecallAttempts(int count) {
+        this.remainingRecallFailures.set(Math.max(0, count));
     }
 
     /**
@@ -406,7 +417,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         JsonNode req = readJson(ex);
         readRequests.add(new RecordedHttp(ex.getRequestMethod(), ex.getRequestURI().toString(),
                 ex.getRequestHeaders().getFirst("Authorization"), req));
-        if (unavailable) {
+        if (unavailable || remainingRecallFailures.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0) {
             sendJson(ex, 503, "{\"code\":\"UNAVAILABLE\"}");
             return;
         }
@@ -465,7 +476,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         JsonNode req = readJson(ex);
         recallRequests.add(new RecordedHttp(ex.getRequestMethod(), ex.getRequestURI().toString(),
                 ex.getRequestHeaders().getFirst("Authorization"), req));
-        if (unavailable) {
+        if (unavailable || remainingRecallFailures.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0) {
             sendJson(ex, 503, "{\"code\":\"UNAVAILABLE\"}");
             return;
         }
