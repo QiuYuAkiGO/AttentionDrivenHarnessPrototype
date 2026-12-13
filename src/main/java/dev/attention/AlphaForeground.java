@@ -32,6 +32,10 @@ final class AlphaForeground implements AutoCloseable {
   private final Set<String> forced = new LinkedHashSet<>();
   private final AlphaToolQueue queue;
   private long knownSeq;
+  private final AlphaModel executor;
+  private long cursor, nextPoll;
+  private Long through;
+  private java.util.concurrent.Future<AlphaEvidence.Page> page;
 
   /** 从已验证的账本绑定恢复调度和发送状态。 */
   AlphaForeground(AlphaConfig config, AlphaLedger ledger, AlphaMemory memory,
@@ -41,6 +45,8 @@ final class AlphaForeground implements AutoCloseable {
     this.store = new AlphaForegroundStore(ledger);
     this.evidence = new AlphaEvidence(memory, binding.stream());
     this.knownSeq = binding.head();
+    this.executor = model;
+    cursor = binding.head();
     queue = new AlphaToolQueue(ledger, store, model, binding.stream(), config, memory, () -> knownSeq);
     this.forced.addAll(store.urgent());
     var now = Instant.now();
@@ -90,6 +96,36 @@ final class AlphaForeground implements AutoCloseable {
   /** 已确认的本地变更为后续读取设置最低可接受的水位。 */
   void noteChange(long seq) { knownSeq = Math.max(knownSeq, seq); }
 
+  /**
+   * 独立按时间推进游标。调度、提交和渠道发送都不等待网络，也不触发发前查询。
+   * @throws SQLException 账本无法保存被撤销的分支
+   * @throws InterruptedException 会话已中断
+   */
+  private void pollChanges() throws SQLException, InterruptedException {
+    if (page!=null) {
+      if (!page.isDone()) return;
+      AlphaEvidence.Page result;
+      try { result=page.get(); }
+      catch (java.util.concurrent.ExecutionException e) {
+        if (e.getCause() instanceof AlphaSession.Fatal fatal) throw fatal;
+        throw new IllegalStateException("变更读取失败",e.getCause());
+      }
+      page=null;
+      if (result!=null) {
+        for (var change:result.changes()) queue.invalidateChanged(change);
+        cursor=result.next();
+        noteChange(cursor);
+        through=cursor<result.through() ? result.through() : null;
+      }
+      nextPoll=System.nanoTime()+(result==null ? 1_000_000_000L : through==null ? 250_000_000L : 0L);
+    }
+    if (System.nanoTime()>=nextPoll) {
+      long after=cursor;
+      Long end=through;
+      page=executor.submit(() -> evidence.poll(after,end));
+    }
+  }
+
   /** 判断前台是否没有任何可立即执行、正在推理或等待推理槽的工作。 */
   boolean idle() throws SQLException {
     if (queue.busy()) return false;
@@ -106,6 +142,7 @@ final class AlphaForeground implements AutoCloseable {
    * @throws InterruptedException 会话被中断
    */
   void tick(AlphaDreaming dreaming) throws SQLException, InterruptedException {
+    pollChanges();
     Instant now = Instant.now();
     preempt();
     var candidates = new ArrayList<Task>();
@@ -293,6 +330,7 @@ final class AlphaForeground implements AutoCloseable {
 
   /** 关闭时撤销未提交调用，持久化已经消耗的预算。 */
   @Override public void close() throws SQLException {
+    if (page!=null) page.cancel(true);
     queue.interruptUnless(null);
   }
 }

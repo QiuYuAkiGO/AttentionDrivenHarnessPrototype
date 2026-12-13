@@ -33,6 +33,16 @@ final class AlphaQuestionMemory {
     if (deadline != 0 && deadline - System.nanoTime() < 2_000_000_000L) throw new Unavailable();
   }
 
+  private final Set<AlphaEvidence.Ref> requested = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+  /** 返回本轮已开始读取的来源和页面，包括仍在等待服务回复的批次。 */
+  boolean dependsOn(String id, long revision, boolean exact) {
+    for (var ref:requested) {
+      if (ref.id().equals(id) && (exact ? ref.revision()==revision : ref.revision()<=revision)) return true;
+    }
+    return false;
+  }
+
   private final AlphaMemory memory;
   private final String stream;
   private final ObjectNode context;
@@ -77,6 +87,7 @@ final class AlphaQuestionMemory {
       case SOURCE -> sourceCalls;
       case DELTA -> deltaCalls;
     }, Integer.MAX_VALUE);
+    requested.addAll(refs);
     var targets = exact ? refs.stream().map(AlphaEvidence.Ref::json).toList()
         : refs.stream().map(AlphaEvidence.Ref::id).distinct().map(id -> Json.obj("record_id", id)).toList();
     var reply = memory.read(Json.obj("context", context, "kind", "HISTORY", "use", "CITE",

@@ -110,7 +110,7 @@ final class AlphaQuestionSnapshot implements AlphaQuestionState {
   private boolean pendingClassification(String scope, long inbound) throws SQLException {
     try (var query = ledger.connection().prepareStatement("""
         SELECT 1 FROM wiki_inbound
-        WHERE scope_key=? AND inbound_seq<=? AND consumed=0 LIMIT 1
+        WHERE scope_key=? AND inbound_seq<? AND consumed=0 LIMIT 1
         """)) {
       query.setString(1, scope);
       query.setLong(2, inbound);

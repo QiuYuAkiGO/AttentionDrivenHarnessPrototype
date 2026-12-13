@@ -21,6 +21,7 @@ final class AlphaToolReads {
   private final AlphaQuestionTopics topics;
   private final AlphaQuestion.Input input;
   private final AlphaQuestion.DeltaPlan plan;
+  private final List<AlphaQuestion.Change> contextReads;
   private final ObjectNode route;
   private final Map<Ref,ObjectNode> metadata=new LinkedHashMap<>();
   private final Set<String> names=new HashSet<>();
@@ -41,6 +42,7 @@ final class AlphaToolReads {
     input=new AlphaQuestionSnapshot(config,ledger,stream).freeze(task);
     topics=new AlphaQuestionTopics(input.generation(),memory,input.allowed().keySet());
     var pending=new LinkedHashMap<Ref,AlphaQuestion.Change>();
+    var conversation=new ArrayDeque<AlphaQuestion.Change>();
     for (var change:input.pending()) pending.put(change.ref(),change);
     var scope=AlphaDreaming.scopeKey(config.character(),stream,task.audience());
     // 尚未归类的消息和问题可用于对话理解，但没有发布为专题事实的资格。
@@ -61,7 +63,13 @@ final class AlphaToolReads {
           String kind=rows.getString(5);
           metadata.put(ref,Json.obj("ref",ref.json(),"speaker",event.get("speaker"),
               "occurred_at",event.get("occurred_at"),"kind",kind==null?"PENDING":kind));
-          if (!rows.getBoolean(4)) pending.putIfAbsent(ref,new AlphaQuestion.Change(ref,rows.getInt(3),List.of()));
+          var change=new AlphaQuestion.Change(ref,rows.getInt(3),List.of());
+          if (!rows.getBoolean(4)) pending.putIfAbsent(ref,change);
+          else if ("QUESTION".equals(kind) || "TASK".equals(kind)) {
+            // 已归类的问题仍可作为对话上下文，但不能进入主题事实或占用事实优先的增量位置。
+            conversation.addFirst(change);
+            if (conversation.size()>8) conversation.removeLast();
+          }
         }
       }
     }
@@ -72,6 +80,17 @@ final class AlphaToolReads {
     }
     plan=store.reserveDeltas(task.id(),List.copyOf(pending.values()));
     incomplete=plan.omitted() || input.undetermined();
+    var window=new ArrayList<>(plan.reads());
+    if (!plan.omitted() && !conversation.isEmpty()) {
+      var history=store.reserveDeltas(task.id(),List.copyOf(conversation));
+      window.addAll(history.reads().reversed());
+    }
+    contextReads=List.copyOf(window);
+  }
+
+  /** 按实际读取的依赖判定受影响范围，不以整个候选目录推断本次调用看过的内容。 */
+  boolean includes(String id, long revision, boolean revoke) {
+    return memory.dependsOn(id,revision,revoke);
   }
 
   /** 仅在工作任务返回后将本轮物理用量合并至宿主的步骤记录。 */
@@ -95,9 +114,9 @@ final class AlphaToolReads {
   /** 近期对话与增量共享同一批已保留的条目，只展示当前仍能引用的原文。 */
   JsonNode recent() throws InterruptedException,Unavailable {
     var rows=Json.M.createArrayNode();
-    var refs=plan.reads().stream().map(AlphaQuestion.Change::ref).filter(metadata::containsKey).toList();
+    var refs=contextReads.stream().map(AlphaQuestion.Change::ref).filter(metadata::containsKey).toList();
     var items=memory.read(refs,AlphaQuestionMemory.Use.DELTA,false,0,2048);
-    for (var change:plan.reads()) {
+    for (var change:contextReads) {
       var ref=change.ref();
       if (!metadata.containsKey(ref)) { incomplete=true; continue; }
       var item=items.get(ref);

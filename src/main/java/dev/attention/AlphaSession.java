@@ -100,7 +100,8 @@ final class AlphaSession {
       binding = existing;
     }
     ledger.resetPendingSchedule();
-    foreground = new AlphaForeground(config, ledger, memory, binding, model);
+    foreground = new AlphaForeground(config, ledger, memory, new AlphaLedger.Binding(
+        binding.character(), binding.source(), binding.account(), binding.stream(), health.head()), model);
     dreaming = new AlphaDreaming(config, ledger, memory, model, binding.stream());
     dreaming.recover();
     foreground.noteChange(health.head());

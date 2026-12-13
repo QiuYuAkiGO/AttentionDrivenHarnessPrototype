@@ -152,6 +152,37 @@ final class AlphaEvidence {
     return through;
   }
 
+  /** 独立变更游标的一页。固定上界直到本窗口内所有页均被消费。 */
+  record Page(long next, long through, List<JsonNode> changes) {}
+
+  /**
+   * 拉取同流下一页，只接收递增的变更标识，不在此处读取任何原文。
+   * @param after 已消费的序号
+   * @param through 第一次调用传空值，后续沿用服务给定的固定上界
+   * @return 校验后的变更页，暂时不可用时返回空值并保留原游标
+   * @throws InterruptedException 当前会话已取消
+   */
+  Page poll(long after, Long through) throws InterruptedException {
+    var reply=memory.changes(stream,after,through);
+    var body=reply.body();
+    if ("STREAM_CHANGED".equals(reply.code()))
+      throw new AlphaSession.Fatal("MEMORY_IDENTITY_MISMATCH","stream_id");
+    if (reply.status()!=200 || !sameStream(body) || !body.path("items").isArray()
+        || !AlphaMemory.integer(body.path("next_after"),after)
+        || !AlphaMemory.integer(body.path("through"),after)) return null;
+    long next=body.get("next_after").longValue(), end=body.get("through").longValue();
+    if (next>end || next==after && next<end || through!=null && through!=end) return null;
+    long previous=after;
+    var changes=new ArrayList<JsonNode>();
+    for (var item:body.get("items")) {
+      if (!AlphaMemory.integer(item.path("seq"),previous+1) || item.get("seq").longValue()>next)
+        return null;
+      previous=item.get("seq").longValue();
+      changes.add(item);
+    }
+    return new Page(next,end,List.copyOf(changes));
+  }
+
   /** Verify that a successful HTTP envelope belongs to the bound stream. */
   private boolean sameStream(JsonNode body) {
     String actual = body.path("stream_id").asText();

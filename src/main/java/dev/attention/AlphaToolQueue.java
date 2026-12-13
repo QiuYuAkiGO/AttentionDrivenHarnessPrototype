@@ -98,6 +98,33 @@ final class AlphaToolQueue {
   /** 在途调用占用唯一模型槽。 */
   boolean busy() { return active!=null; }
 
+  /**
+   * 已知变更只影响尚未提交且依赖该修订的分支。变更页可能只报告记录和修订，
+   * 此时按冻结受众中的来源范围判断，重开分支后通过 CITE 读取现行材料。
+   * @param change 同流的已校验变更标识
+   * @throws SQLException 读取授权范围或保存暂停状态失败
+   */
+  void invalidateChanged(JsonNode change) throws SQLException {
+    if (active==null || change.path("seq").asLong()<=active.floor) return;
+    String op=change.path("op").asText();
+    if (!Set.of("REVOKE","RETRACT","REPLACE","CORRECT","SOURCE_CHANGED","ASSERTION_UPDATED").contains(op)) return;
+    String id=change.path("record_id").asText();
+    long revision=change.path("revision").asLong();
+    boolean revoke=op.equals("REVOKE");
+    if (revoke) {
+      // 变更页没有收件群。只有当前分支实际读取过该修订，才为这次通知核对本群 CITE。
+      if (active.reads!=null && active.reads.includes(id,revision,true))
+        active.checkGrant(new AlphaEvidence.Ref(id,revision),change.get("seq").asLong());
+      return;
+    }
+    if (!revoke && active.source.id().equals(id) && revision>active.source.revision()) {
+      // 通知不含新正文，不能用失效的本地副本继续推理。
+      var old=active;
+      interruptUnless(null);
+      old.fail("STALE_CONTEXT");
+    } else if (active.reads!=null && active.reads.includes(id,revision,revoke)) interruptUnless(null);
+  }
+
   /** 撤销未提交步骤并废弃旧分支的本地对话。 */
   void interruptUnless(String except) throws SQLException {
     if (active==null || active.task.id().equals(except) && !active.analysis) return;
@@ -175,6 +202,19 @@ final class AlphaToolQueue {
       if (task==null) return;
       active=new Turn(task,analysis,targets(task,related.apply(task)));
     }
+    while (!active.permissions.isEmpty()) {
+      var check=active.permissions.getFirst();
+      if (!check.isDone()) return;
+      try {
+        if (!check.get()) {
+          interruptUnless(null);
+          return;
+        }
+      } catch (ExecutionException e) {
+        throw new IllegalStateException("受众变更确认失败",e.getCause());
+      }
+      active.permissions.removeFirst();
+    }
     if (active.advance()) {
       ready.remove(active.task.id());
       active.close();
@@ -185,11 +225,13 @@ final class AlphaToolQueue {
   /** 一个可恢复的前台步骤或原文归纳分支。模型线程没有数据库提交能力。 */
   private final class Turn implements AutoCloseable {
     final Task task;
+    final long floor=watermark.getAsLong();
     final boolean analysis;
     final ObjectNode route;
     final List<String> targets;
     AlphaToolDialog dialog;
     final Thread writer = Thread.currentThread();
+    final Deque<Future<Boolean>> permissions=new ArrayDeque<>();
     final ObjectNode user;
     final String branch;
     final Set<String> names=new LinkedHashSet<>();
@@ -264,6 +306,25 @@ final class AlphaToolQueue {
           return Result.CONTINUE;
         });
       }
+    }
+
+    /**
+     * 只响应已收到的外部撤权，不在动作提交或发送时调用。只读一个码点，正文不进入模型。
+     * @param ref 通知中的来源修订
+     * @param seq 这次撤权的最低读取水位
+     */
+    void checkGrant(AlphaEvidence.Ref ref, long seq) {
+      var context=(ObjectNode)task.request().path("context");
+      var clock=Instant.parse(task.request().path("occurred_at").asText());
+      permissions.add(model.submit(() -> {
+        var reader=new AlphaQuestionMemory(backend,stream,context,clock,seq,config.recallProfile(),null);
+        try {
+          return reader.read(List.of(ref),AlphaQuestionMemory.Use.SOURCE,false,0,1).containsKey(ref);
+        } catch (AlphaQuestionMemory.Unavailable e) {
+          // 无法确认有效时丢弃旧材料，重开分支仍经当前受众读取。
+          return false;
+        }
+      }));
     }
 
     /** 为活动读取预留上限，避免重启清空尚未结算的首轮准备时间。 */
@@ -500,6 +561,7 @@ final class AlphaToolQueue {
     /** 撤销未完成调用并销毁本分支上下文。 */
     @Override public void close() {
       if (future!=null) future.cancel(true);
+      for (var check:permissions) check.cancel(true);
       if (reading!=null) reading.cancel(true);
       if (dialog!=null) dialog.close();
     }
