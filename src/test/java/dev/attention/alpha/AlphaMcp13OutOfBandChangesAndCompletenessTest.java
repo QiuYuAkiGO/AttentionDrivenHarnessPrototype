@@ -325,4 +325,121 @@ class AlphaMcp13OutOfBandChangesAndCompletenessTest {
             }
         }
     }
+
+    /**
+     * 对照正例：同一来源同一修订同时 {@code grant(CITE)} 授权给群 A 与群 B 后，
+     * 外部进程仅撤销群 B 的授权并通过无 {@code grant_id} 的 {@code /v2/changes} 变更页推送；
+     * 群 A 自身权限仍有效，无论是否按同修订重排，群 A 重新取数时仍可合法见到该原文并完成回复。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void sameRevisionGrantedToTwoGroupsRevokingOtherGroupKeepsCurrentGroupVisible(@TempDir Path tempDir)
+            throws Exception {
+        try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
+             AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
+            String sharedSecret = "DUAL_GROUP_SHARED_SECRET_M13";
+            String groupAConv = groupConversationId(ALLOWED_GROUP_ID);
+            String groupBConv = groupConversationId("999888777");
+            CountDownLatch groupAReadDone = new CountDownLatch(1);
+            CountDownLatch groupBRevoked = new CountDownLatch(1);
+            AtomicReference<String> lastMaterialContent = new AtomicReference<>("");
+
+            cloud.setBranchFallback("background_analysis", req ->
+                    toolCallResponse(cloud.nextCallId(), "submit_analysis", Map.of(
+                            "kind", "FACT", "fact_spans", List.of())));
+            cloud.enqueueForeground(toolCallResponse(cloud.nextCallId(), "finish_without_reply", Map.of()));
+
+            // 群 A 首次分支：read_topics 读到共享原文后等待群 B 撤权送达，再返回回复。
+            String readA1 = cloud.nextCallId();
+            cloud.enqueueForeground(toolCallResponse(readA1, "read_topics", Map.of(
+                    "parts", List.of(Map.of("part_id", "p1", "question", "查双群共享", "pages", List.of())))));
+            cloud.enqueueForeground(req -> {
+                JsonNode last = req.lastMessage();
+                if ("tool".equals(last.path("role").asText())) {
+                    lastMaterialContent.set(last.path("content").asText(""));
+                }
+                groupAReadDone.countDown();
+                try {
+                    groupBRevoked.await(15, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return toolCallResponse(cloud.nextCallId(), "reply_current",
+                        Map.of("text", "群A权限仍有效，已正常答复。"));
+            });
+            // 若同修订变更触发群 A 重排，则再次 read_topics 并验证群 A 仍可见该原文后回复。
+            String readA2 = cloud.nextCallId();
+            cloud.enqueueForeground(toolCallResponse(readA2, "read_topics", Map.of(
+                    "parts", List.of(Map.of("part_id", "p1", "question", "查双群共享", "pages", List.of())))));
+            cloud.enqueueForeground(req -> {
+                JsonNode last = req.lastMessage();
+                if ("tool".equals(last.path("role").asText())) {
+                    lastMaterialContent.set(last.path("content").asText(""));
+                }
+                return toolCallResponse(cloud.nextCallId(), "reply_current",
+                        Map.of("text", "群A重排后权限仍有效，已正常答复。"));
+            });
+
+            Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
+            Map<String, String> props = mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString());
+            props.put("allowedGroupIds", ALLOWED_GROUP_ID + ",999888777");
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"), props);
+
+            try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
+
+                JsonNode privRecv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        receiveNode("private", ALLOWED_PRIVATE_PEER_ID, ALLOWED_PRIVATE_PEER_ID, "m-m13-dual-priv",
+                                "2026-12-13T17:30:00Z", "2026-12-13T17:30:01Z", sharedSecret, null)),
+                        TIMEOUT);
+                pollProgress(harness, privRecv.path("event_id").asText(),
+                        n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText())
+                                && "RECORDED".equals(n.path("interaction").path("analysis").asText()),
+                        Duration.ofSeconds(15));
+
+                String rid = privRecv.path("record_id").asText();
+                long rev = privRecv.path("revision").asLong();
+
+                // 同一修订分别授权给群 A 与群 B。
+                JsonNode grantA = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        grantNode("m-m13-dual-ga", rid, rev, groupAConv, "CITE", "授权群A", "2026-12-13T17:30:05Z")),
+                        TIMEOUT);
+                assertEquals("DURABLE", grantA.path("state").asText());
+                JsonNode grantB = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        grantNode("m-m13-dual-gb", rid, rev, groupBConv, "CITE", "授权群B", "2026-12-13T17:30:06Z")),
+                        TIMEOUT);
+                assertEquals("DURABLE", grantB.path("state").asText());
+                String grantBId = grantB.path("grant_id").asText();
+                assertFalse(grantBId.isBlank());
+
+                // 群 A 提问进入在途取数。
+                String qEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        groupReceiveNode("m-m13-dual-q", "群A查双群共享内容",
+                                "2026-12-13T17:31:00Z", "2026-12-13T17:31:01Z")),
+                        TIMEOUT).path("event_id").asText();
+                assertTrue(groupAReadDone.await(10, TimeUnit.SECONDS));
+
+                // 仅在外部撤销群 B 的授权，等变更页实际送达 Alpha 后放行。
+                long revBSeq = mem.revokeGrantOutOfBand(grantBId);
+                assertTrue(mem.awaitChangesDelivered(revBSeq, Duration.ofSeconds(10)));
+                groupBRevoked.countDown();
+
+                JsonNode queued = pollProgress(harness, qEv,
+                        n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()),
+                        Duration.ofSeconds(20));
+                assertEquals("QUEUED", queued.path("interaction").path("outcome").asText());
+                assertTrue(lastMaterialContent.get().contains(sharedSecret),
+                        "只撤销群 B 授权时，群 A 的可见材料中必须继续保留该共享原文");
+
+                JsonNode next = harness.sendAndReadJson(nextSendJson(), TIMEOUT);
+                assertEquals("send", next.path("type").asText());
+                assertTrue(next.path("content").asText().contains("群A"));
+
+                harness.closeStdin();
+                assertEquals(0, harness.waitForExit(TIMEOUT));
+            }
+        }
+    }
 }
