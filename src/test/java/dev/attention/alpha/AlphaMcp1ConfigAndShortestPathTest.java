@@ -200,4 +200,102 @@ class AlphaMcp1ConfigAndShortestPathTest {
             }
         }
     }
+
+    /**
+     * 反例：新版 CLI 缺少 {@code interactionProtocol} 配置键时（对 {@code cloud} 与 {@code mock} 均适用），
+     * 必须在 {@code ready} 前明确失败：非零退出、无 {@code ready} 输出、stderr 末行 fatal JSON 报
+     * {@code code=INVALID_CONFIG} 且 {@code field=interactionProtocol}，绝不得隐式退回旧评分路径。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void rejectsMissingInteractionProtocolForBothCloudAndMock(@TempDir Path tempDir) throws Exception {
+        try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
+             AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
+            Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
+
+            // 1) provider=cloud 仅缺 interactionProtocol
+            Map<String, String> cloudProps = mcpConfig("state-cloud", mem.baseUrl(), modelCfg.getFileName().toString());
+            cloudProps.remove("interactionProtocol");
+            Path cloudCfg = writeConfig(tempDir.resolve("alpha-missing-cloud.properties"), cloudProps);
+            try (AlphaProcessHarness harness = AlphaProcessHarness.start(cloudCfg, tempDir, stage2Env())) {
+                assertNotEquals(0, harness.waitForExit(TIMEOUT), "cloud 缺 interactionProtocol 必须非零退出");
+                assertTrue(harness.stdoutLines().isEmpty(), "缺 interactionProtocol 时不得输出 ready");
+                JsonNode fatal = harness.lastStderrFatalJson();
+                assertEquals("INVALID_CONFIG", fatal.path("code").asText());
+                assertEquals("interactionProtocol", fatal.path("field").asText());
+            }
+
+            // 2) provider=mock 仅缺 interactionProtocol
+            Map<String, String> mockProps = stage2Config("state-mock", mem.baseUrl(), "mock", null);
+            mockProps.remove("scoreProtocolVersion");
+            mockProps.remove("maxScoreAttempts");
+            Path mockCfg = writeConfig(tempDir.resolve("alpha-missing-mock.properties"), mockProps);
+            try (AlphaProcessHarness harness = AlphaProcessHarness.start(mockCfg, tempDir, stage2Env())) {
+                assertNotEquals(0, harness.waitForExit(TIMEOUT), "mock 缺 interactionProtocol 必须非零退出");
+                assertTrue(harness.stdoutLines().isEmpty(), "缺 interactionProtocol 时不得输出 ready");
+                JsonNode fatal = harness.lastStderrFatalJson();
+                assertEquals("INVALID_CONFIG", fatal.path("code").asText());
+                assertEquals("interactionProtocol", fatal.path("field").asText());
+            }
+        }
+    }
+
+    /**
+     * 正例：{@code provider=mock} 显式配置 {@code interactionProtocol=alpha-tools/1}（不含旧评分键）时，
+     * 正常启动输出 {@code ready}，并按新协议逐项原样交付受信分步清单原文直至 {@code DONE}。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void mockProviderWithExplicitAlphaToolsProtocolStartsReadyAndDeliversChecklistVerbatim(@TempDir Path tempDir)
+            throws Exception {
+        try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID)) {
+            Map<String, String> props = stage2Config("state-mock-ok", mem.baseUrl(), "mock", null);
+            props.put("interactionProtocol", PROTOCOL);
+            props.remove("scoreProtocolVersion");
+            props.remove("maxScoreAttempts");
+            Path cfg = writeConfig(tempDir.resolve("alpha-mock-mcp.properties"), props);
+
+            try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
+
+                String ev = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        groupAttentionReceiveNode("m-m1-mock-list", "执行模拟清单",
+                                "2026-12-13T10:30:00Z", "2026-12-13T10:30:01Z",
+                                "checklist", null, List.of("模拟清单项一", "模拟清单项二"), null, null)),
+                        TIMEOUT).path("event_id").asText();
+
+                for (int i = 0; i < 2; i++) {
+                    String expectedText = i == 0 ? "模拟清单项一" : "模拟清单项二";
+                    JsonNode send = null;
+                    long deadline = System.nanoTime() + POLL_TIMEOUT.toNanos();
+                    while (System.nanoTime() < deadline) {
+                        JsonNode cand = harness.sendAndReadJson(nextSendJson(), TIMEOUT);
+                        if ("send".equals(cand.path("type").asText())) {
+                            send = cand;
+                            break;
+                        }
+                        Thread.sleep(100);
+                    }
+                    assertNotNull(send, "mock 驱动应依次提交清单第 " + i + " 项");
+                    assertEquals(expectedText, send.path("content").asText());
+                    assertEquals(ev + "/item:" + i, send.path("action_key").asText());
+                    JsonNode ack = harness.sendAndReadJson(
+                            sendResultJson(send.path("action_key").asText(), true, "qq-mock-" + i, null), TIMEOUT);
+                    assertEquals("result", ack.path("type").asText());
+                }
+
+                JsonNode done = pollProgress(harness, ev,
+                        n -> "DONE".equals(n.path("state").asText()), POLL_TIMEOUT);
+                assertEquals(PROTOCOL, done.path("interaction").path("protocol").asText());
+                assertEquals(2, done.path("actions").size());
+
+                harness.closeStdin();
+                assertEquals(0, harness.waitForExit(TIMEOUT));
+            }
+        }
+    }
 }
