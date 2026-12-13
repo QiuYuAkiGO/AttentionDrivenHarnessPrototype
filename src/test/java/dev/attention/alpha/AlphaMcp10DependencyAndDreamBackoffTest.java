@@ -267,10 +267,10 @@ class AlphaMcp10DependencyAndDreamBackoffTest {
             CountDownLatch dreamAnalyzeEntered = new CountDownLatch(1);
             CountDownLatch reminderQueued = new CountDownLatch(1);
 
-            // 首条预约消息：4 秒后唤醒；其余 32 条常规事实消息全部静默。
+            // 首条预约消息：25 秒后唤醒（确保晚于 32 条事实触发后台整理所需的 ~13 秒）；其余 32 条事实消息静默。
             cloud.enqueueForeground(toolCallResponse(cloud.nextCallId(), "defer_current", Map.of(
-                    "request", Map.of("start", 0, "end", 8),
-                    "after_seconds", 4,
+                    "request", Map.of("start", 0, "end", 9),
+                    "after_seconds", 25,
                     "lead_seconds", 0)));
             cloud.setBranchFallback("foreground", req -> {
                 // 当唤醒进入 foreground_directed（工具集不含 finish_without_reply）时发送提醒正文。
@@ -286,7 +286,7 @@ class AlphaMcp10DependencyAndDreamBackoffTest {
             cloud.enqueueForBranch("background_dream_analyze", req -> {
                 dreamAnalyzeEntered.countDown();
                 try {
-                    reminderQueued.await(15, TimeUnit.SECONDS);
+                    reminderQueued.await(45, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -312,7 +312,7 @@ class AlphaMcp10DependencyAndDreamBackoffTest {
 
                 String nowIso = Instant.now().toString();
                 String deferEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
-                        groupReceiveNode("m-m10-defer", "4秒后提醒我开会", nowIso, nowIso)),
+                        groupReceiveNode("m-m10-defer", "25秒后提醒我开会", nowIso, nowIso)),
                         TIMEOUT).path("event_id").asText();
                 pollProgress(harness, deferEv,
                         n -> "SCHEDULED".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
@@ -325,15 +325,23 @@ class AlphaMcp10DependencyAndDreamBackoffTest {
                     pollProgress(harness, ev,
                             n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
                 }
-                assertTrue(dreamAnalyzeEntered.await(15, TimeUnit.SECONDS), "应已进入后台 Dreaming 分析阶段");
+                assertTrue(dreamAnalyzeEntered.await(20, TimeUnit.SECONDS), "应已进入后台 Dreaming 分析阶段");
+                // 强断言：进入后台整理时，预约仍处于 SCHEDULED 未到点状态，确证确实是“整理在途被到点预约抢占”。
+                JsonNode stillScheduled = harness.sendAndReadJson(progressJson(deferEv), TIMEOUT);
+                assertEquals("SCHEDULED", stillScheduled.path("interaction").path("outcome").asText(),
+                        "进入后台整理时预约必须尚未到点");
 
                 // 此后不发任何新入站消息，仅轮询原预约进度，验证到点自动抢占后台并完成回复入队。
                 JsonNode queued = pollProgress(harness, deferEv,
                         n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()),
-                        Duration.ofSeconds(15));
+                        Duration.ofSeconds(40));
                 assertEquals("QUEUED", queued.path("interaction").path("outcome").asText(),
                         "无新入站时到点预约必须主动抢占在途后台整理并完成唤醒回复");
                 reminderQueued.countDown();
+                // 释放被抢占的旧分析回包后短暂观察，确认其绝不会推进到旧组页。
+                Thread.sleep(2_000);
+                assertTrue(cloud.requestsForBranch("background_dream_organize").isEmpty(),
+                        "被到点预约抢占的迟到分析回包绝不得继续进入旧组页");
 
                 JsonNode next = harness.sendAndReadJson(nextSendJson(), TIMEOUT);
                 assertEquals("到点抢占提醒已送达。", next.path("content").asText());
