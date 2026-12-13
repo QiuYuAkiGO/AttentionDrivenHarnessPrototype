@@ -130,6 +130,10 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
     private volatile boolean unavailable;
     private final java.util.concurrent.atomic.AtomicInteger remainingRecallFailures =
             new java.util.concurrent.atomic.AtomicInteger(0);
+    private volatile java.util.concurrent.CountDownLatch readBlockEntered;
+    private volatile java.util.concurrent.CountDownLatch readBlockRelease;
+    private volatile java.util.concurrent.CountDownLatch recallBlockEntered;
+    private volatile java.util.concurrent.CountDownLatch recallBlockRelease;
 
     /**
      * 启动绑定到回环随机端口的阶段 3A 模拟 Memory v2 服务器。
@@ -192,6 +196,28 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
      */
     void failNextRecallAttempts(int count) {
         this.remainingRecallFailures.set(Math.max(0, count));
+    }
+
+    /**
+     * 阻塞下一次 {@code /v2/read} 请求直至测试放行，用于验证慢读期间控制帧不被阻塞。
+     *
+     * @param entered 请求进入时触发的门闩
+     * @param release 放行请求的门闩
+     */
+    void blockNextRead(java.util.concurrent.CountDownLatch entered, java.util.concurrent.CountDownLatch release) {
+        this.readBlockEntered = entered;
+        this.readBlockRelease = release;
+    }
+
+    /**
+     * 阻塞下一次 {@code /v2/recall} 请求直至测试放行，用于验证慢检索期间控制帧不被阻塞。
+     *
+     * @param entered 请求进入时触发的门闩
+     * @param release 放行请求的门闩
+     */
+    void blockNextRecall(java.util.concurrent.CountDownLatch entered, java.util.concurrent.CountDownLatch release) {
+        this.recallBlockEntered = entered;
+        this.recallBlockRelease = release;
     }
 
     /**
@@ -417,9 +443,21 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         JsonNode req = readJson(ex);
         readRequests.add(new RecordedHttp(ex.getRequestMethod(), ex.getRequestURI().toString(),
                 ex.getRequestHeaders().getFirst("Authorization"), req));
-        if (unavailable || remainingRecallFailures.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0) {
+        if (unavailable) {
             sendJson(ex, 503, "{\"code\":\"UNAVAILABLE\"}");
             return;
+        }
+        java.util.concurrent.CountDownLatch rEnt = this.readBlockEntered;
+        java.util.concurrent.CountDownLatch rRel = this.readBlockRelease;
+        if (rEnt != null && rRel != null) {
+            this.readBlockEntered = null;
+            this.readBlockRelease = null;
+            rEnt.countDown();
+            try {
+                rRel.await(15, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
         String targetConv = req.path("context").path("conversation_id").asText("");
         String use = req.path("use").asText("CITE");
@@ -479,6 +517,18 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         if (unavailable || remainingRecallFailures.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0) {
             sendJson(ex, 503, "{\"code\":\"UNAVAILABLE\"}");
             return;
+        }
+        java.util.concurrent.CountDownLatch cEnt = this.recallBlockEntered;
+        java.util.concurrent.CountDownLatch cRel = this.recallBlockRelease;
+        if (cEnt != null && cRel != null) {
+            this.recallBlockEntered = null;
+            this.recallBlockRelease = null;
+            cEnt.countDown();
+            try {
+                cRel.await(15, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
         String targetConv = req.path("context").path("conversation_id").asText("");
         String use = req.path("use").asText("CITE");
