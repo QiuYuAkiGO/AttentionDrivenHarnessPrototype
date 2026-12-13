@@ -241,6 +241,7 @@ final class AlphaToolQueue {
           var result=dialog.accept(reply.body());
           route.put(key("ms"),route.path(key("ms")).asLong()+(System.nanoTime()-beforeTool)/1_000_000);
           if (databaseFailure!=null) throw databaseFailure;
+          if (result==Result.DEPENDENCY_UNAVAILABLE) return fail("DEPENDENCY_UNAVAILABLE");
           if (result==Result.FINISHED) return true;
           if (result==Result.CONTINUE) errors=0;
           else if (++errors>=3) return fail("MODEL_OUTPUT_INVALID");

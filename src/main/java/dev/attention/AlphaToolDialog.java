@@ -60,7 +60,7 @@ final class AlphaToolDialog implements AutoCloseable {
   }
 
   /** 成功读操作需要继续推理，成功写操作结束，非法外壳与参数共用纠正额度。 */
-  enum Result { CONTINUE, FINISHED, INVALID, EXHAUSTED }
+  enum Result { CONTINUE, FINISHED, INVALID, EXHAUSTED, DEPENDENCY_UNAVAILABLE }
 
   /** 在任何分派前校验整条模型回包，杜绝截断或多动作造成部分提交。 */
   Result accept(JsonNode response) {
@@ -94,7 +94,12 @@ final class AlphaToolDialog implements AutoCloseable {
     messages.add(Json.obj("role","assistant","content",null,"tool_calls",calls));
     messages.add(Json.obj("role","tool","tool_call_id",id,"content",text));
     if (!failed) return Result.CONTINUE;
-    return "BUDGET_EXHAUSTED".equals(Json.parse(text).path("code").asText()) ? Result.EXHAUSTED : Result.INVALID;
+    // 依赖的重试由读取器负责，不能要求模型改写合法参数来掩盖服务故障。
+    return switch (Json.parse(text).path("code").asText()) {
+      case "DEPENDENCY_UNAVAILABLE" -> Result.DEPENDENCY_UNAVAILABLE;
+      case "BUDGET_EXHAUSTED" -> Result.EXHAUSTED;
+      default -> Result.INVALID;
+    };
   }
 
   /** 无合法调用信封时用用户层诊断，不虚构工具回执。 */
