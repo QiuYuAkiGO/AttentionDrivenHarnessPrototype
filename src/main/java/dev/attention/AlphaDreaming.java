@@ -280,10 +280,9 @@ final class AlphaDreaming {
     }
   }
 
-  /** 是否仍有未撤销的真实模型调用；已取消的迟到结果不再占用前台槽。 */
-  boolean wireBusy() {
-    Job job = current;
-    return job != null && !job.stale && job.future != null && !job.future.isDone();
+  /** 后台结果尚未由会话线程消费时仍持有槽，避免分析完成与组页启动之间被重复分配。 */
+  boolean ownsSlot() {
+    return current != null && !current.stale;
   }
 
   /** 由会话线程推进提交器、后台任务与空闲调度。 */
@@ -296,6 +295,8 @@ final class AlphaDreaming {
       }
     } else {
       idleKnown = false;
+      // 交还模型槽后即使后台结果刚好就绪，也不允许它继续组页或发布。
+      if (ownsSlot()) preempt();
     }
     advance();
     if (current == null && foregroundIdle) schedule();

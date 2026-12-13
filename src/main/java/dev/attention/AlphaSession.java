@@ -100,7 +100,6 @@ final class AlphaSession {
     foreground = new AlphaForeground(config, ledger, memory, binding, model);
     dreaming = new AlphaDreaming(config, ledger, memory, model, binding.stream());
     dreaming.recover();
-    foreground.backgroundGate(dreaming::wireBusy);
     foreground.noteChange(health.head());
   }
 
@@ -161,7 +160,7 @@ final class AlphaSession {
         }
         var entry = ledger.nextPending(config);
         if (entry != null) reconcile(entry);
-        foreground.tick();
+        foreground.tick(dreaming);
         dreaming.tick(foreground.idle());
       }
     } finally {

@@ -32,7 +32,6 @@ final class AlphaForeground implements AutoCloseable {
   private final Set<String> forced = new LinkedHashSet<>();
   private final AlphaToolQueue queue;
   private long knownSeq;
-  private java.util.function.BooleanSupplier backgroundBusy = () -> false;
 
   /** 从已验证的账本绑定恢复调度和发送状态。 */
   AlphaForeground(AlphaConfig config, AlphaLedger ledger, AlphaMemory memory,
@@ -87,9 +86,6 @@ final class AlphaForeground implements AutoCloseable {
   /** 已确认的本地变更为后续读取设置最低可接受的水位。 */
   void noteChange(long seq) { knownSeq = Math.max(knownSeq, seq); }
 
-  /** 由会话线程注入后台单槽占用判定，前台绝不在后台模型调用在途时抢占。 */
-  void backgroundGate(java.util.function.BooleanSupplier busy) { backgroundBusy = busy; }
-
   /** 判断前台是否没有任何可立即执行、正在推理或等待推理槽的工作。 */
   boolean idle() throws SQLException {
     if (queue.busy()) return false;
@@ -99,8 +95,13 @@ final class AlphaForeground implements AutoCloseable {
             || (task.ingest().equals("DURABLE") && task.eligible(now)));
   }
 
-  /** 推进步骤、到期和下一次模型调用，模型在独立线程等待网络。 */
-  void tick() throws SQLException, InterruptedException {
+  /**
+   * 推进步骤、到期和下一次模型调用，模型在独立线程等待网络。
+   * @param dreaming 与前台共享模型槽的后台整理器
+   * @throws SQLException 读取或提交步骤失败
+   * @throws InterruptedException 会话被中断
+   */
+  void tick(AlphaDreaming dreaming) throws SQLException, InterruptedException {
     Instant now = Instant.now();
     preempt();
     var candidates = new ArrayList<Task>();
@@ -117,7 +118,9 @@ final class AlphaForeground implements AutoCloseable {
         else candidates.add(task);
       }
     }
-    if (!backgroundBusy.getAsBoolean() && !store.pendingInvalidation()) {
+    // 预约和受信延时任务可能在无新入站时就绪，必须在判断槽占用前撤销后台资格。
+    if (!candidates.isEmpty() && dreaming.ownsSlot()) dreaming.preempt();
+    if (!dreaming.ownsSlot() && !store.pendingInvalidation()) {
       for (String id : List.copyOf(forced)) if (!store.task(id).open()) clearUrgency(id);
       queue.tick(candidates, forced, this::related);
     }
