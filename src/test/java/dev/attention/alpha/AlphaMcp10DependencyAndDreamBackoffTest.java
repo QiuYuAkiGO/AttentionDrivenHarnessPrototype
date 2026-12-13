@@ -151,9 +151,9 @@ class AlphaMcp10DependencyAndDreamBackoffTest {
             cloud.setBranchFallback("background_analysis", req ->
                     toolCallResponse(cloud.nextCallId(), "submit_analysis", Map.of(
                             "kind", "FACT", "fact_spans", List.of())));
-            // 让 Dreaming 分析持续失败（HTTP 402 立即失败不额外消耗模型内联重试），便于精确观测 30s / 120s / 停试边界。
+            // 使用可恢复的暂时故障 HTTP 503 测试 30s / 120s 跨重启退避与第 3 次停试（401/402 另有独立即停反例）。
             cloud.setBranchFallback("background_dream_analyze", req ->
-                    httpErrorResponse(402, "Dreaming endpoint unavailable"));
+                    httpErrorResponse(503, "Dreaming temporary unavailable"));
 
             Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
             Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
@@ -247,6 +247,73 @@ class AlphaMcp10DependencyAndDreamBackoffTest {
 
                 run4.closeStdin();
                 assertEquals(0, run4.waitForExit(TIMEOUT));
+            }
+        }
+    }
+
+    /**
+     * 反例（03 §5 明确端点拒绝）：后台 Dreaming 遇到 HTTP 402（额度不足）时，
+     * 必须立即停止自动重试并保留待办（不进入 30 秒自动退避重试，重启后也不得再次自动调用）。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void dreamingEndpoint402StopsAutomaticRetriesImmediatelyAndKeepsPending(@TempDir Path tempDir) throws Exception {
+        try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
+             AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
+            cloud.setBranchFallback("foreground", req ->
+                    toolCallResponse(cloud.nextCallId(), "finish_without_reply", Map.of()));
+            cloud.setBranchFallback("background_analysis", req ->
+                    toolCallResponse(cloud.nextCallId(), "submit_analysis", Map.of(
+                            "kind", "FACT", "fact_spans", List.of())));
+            cloud.setBranchFallback("background_dream_analyze", req ->
+                    httpErrorResponse(402, "Insufficient Balance"));
+
+            Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
+                    mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString()));
+
+            try (AlphaProcessHarness run1 = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", run1.readStdoutJson(TIMEOUT).path("type").asText());
+                for (int i = 1; i <= 32; i++) {
+                    String ev = run1.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                            groupReceiveNode("m-m10-402-" + i, "额度不足事实#" + i,
+                                    String.format("2026-12-13T14:30:%02dZ", i),
+                                    String.format("2026-12-13T14:30:%02dZ", i))),
+                            TIMEOUT).path("event_id").asText();
+                    pollProgress(run1, ev,
+                            n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
+                }
+                Stage3ATestSupport.pollWikiStatus(run1, "group", ALLOWED_GROUP_ID,
+                        n -> !cloud.requestsForBranch("background_dream_analyze").isEmpty()
+                                && !"BUILDING".equals(n.path("worker_state").asText()),
+                        Duration.ofSeconds(25));
+                assertEquals(1, cloud.requestsForBranch("background_dream_analyze").size(),
+                        "HTTP 402 遇到首次明确拒绝后绝不得触发同轮自动重试");
+                JsonNode status1 = run1.sendAndReadJson(
+                        Stage3ATestSupport.wikiStatusJson("group", ALLOWED_GROUP_ID), TIMEOUT);
+                assertNotEquals("PUBLISHED", status1.path("state").asText());
+                assertNotEquals("BACKOFF", status1.path("worker_state").asText(),
+                        "HTTP 402 必须停止自动重试，不得进入定时退避重试状态");
+                assertTrue(status1.path("pending_count").asInt(0) > 0, "停止自动重试后仍须保留待办");
+
+                run1.closeStdin();
+                assertEquals(0, run1.waitForExit(TIMEOUT));
+            }
+
+            // 重启后观察 5 秒，确认不会重新自动调用 402 端点。
+            try (AlphaProcessHarness run2 = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", run2.readStdoutJson(TIMEOUT).path("type").asText());
+                Thread.sleep(5_000);
+                assertEquals(1, cloud.requestsForBranch("background_dream_analyze").size(),
+                        "HTTP 402 停试状态跨重启也不得再次自动调用");
+                JsonNode status2 = run2.sendAndReadJson(
+                        Stage3ATestSupport.wikiStatusJson("group", ALLOWED_GROUP_ID), TIMEOUT);
+                assertTrue(status2.path("pending_count").asInt(0) > 0, "重启后待办仍应保留");
+
+                run2.closeStdin();
+                assertEquals(0, run2.waitForExit(TIMEOUT));
             }
         }
     }
