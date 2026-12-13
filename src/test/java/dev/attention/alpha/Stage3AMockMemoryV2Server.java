@@ -669,24 +669,26 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         ObjectNode resp = MAPPER.createObjectNode();
         resp.put("stream_id", streamId);
         resp.put("through", through);
-        deliveredChangesMaxSeq.accumulateAndGet(through, Math::max);
-        long nextAfter = after;
+        long maxEmittedSeq = 0L;
         ArrayNode items = resp.putArray("items");
         for (ChangeItem c : changes) {
             if (c.seq() > after && c.seq() <= through) {
                 ObjectNode it = items.addObject();
+                // 严格对齐 Memory 0358280 ChangePage：变更项仅含 seq、op、record_id、revision，不含 grant_id。
                 it.put("seq", c.seq());
                 it.put("op", c.op());
                 it.put("record_id", c.recordId());
                 it.put("revision", c.revision());
-                if (c.grantId() != null) {
-                    it.put("grant_id", c.grantId());
-                }
-                nextAfter = c.seq();
+                maxEmittedSeq = Math.max(maxEmittedSeq, c.seq());
             }
         }
-        resp.put("next_after", nextAfter);
+        // 未满页时按正式接口约定 next_after=through。
+        resp.put("next_after", Math.max(after, through));
         sendJson(ex, 200, resp.toString());
+        // 仅在包含目标变更项的响应页成功写出后再通知测试线程，避免提前放行。
+        if (maxEmittedSeq > 0L) {
+            deliveredChangesMaxSeq.accumulateAndGet(maxEmittedSeq, Math::max);
+        }
     }
 
     private boolean isAuthorized(StoredRecord rec, String targetConv, String use) {
