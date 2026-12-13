@@ -73,29 +73,22 @@ final class AlphaMcpTestSupport {
      * @param receivedAt 接收时刻（RFC 3339）
      * @return 可继续补充 {@code attention} 字段的 JSON 对象
      */
-    static ObjectNode groupReceiveNode(String messageId, String text, String occurredAt, String receivedAt) {
-        ObjectNode node = AlphaProcessHarness.MAPPER.createObjectNode();
-        node.put("op", "receive");
-        node.put("account_id", AlphaTestSupport.ACCOUNT_ID);
-        node.put("chat_type", "group");
-        node.put("chat_id", AlphaTestSupport.ALLOWED_GROUP_ID);
-        node.put("sender_id", "200999");
-        node.put("message_id", messageId);
-        node.put("occurred_at", occurredAt);
-        node.put("received_at", receivedAt);
-        node.put("text", text);
-        return node;
+    static ObjectNode groupReceiveNode(String messageId, String content, String occurredAt, String receivedAt) {
+        // 复用阶段一正式入站信封，正文字段严格使用 content。
+        return AlphaTestSupport.receiveNode(
+                "group", AlphaTestSupport.ALLOWED_GROUP_ID, "200999",
+                messageId, occurredAt, receivedAt, content, null);
     }
 
     /**
      * 构造带显式 {@code attention} 元数据的群聊 {@code op="receive"} 请求节点。
      *
      * @param messageId  渠道消息 ID
-     * @param text       用户原文
+     * @param content    用户原文
      * @param occurredAt 发生时刻
      * @param receivedAt 接收时刻
      * @param type       事件类型（{@code message}/{@code task}/{@code background}/{@code reminder}/{@code checklist}）
-     * @param links      显式关联的事件 ID 列表（可为空）
+     * @param relatedIds 显式关联的事件 ID 列表（可为空）
      * @param items      清单项文本列表（仅 {@code checklist} 时非空）
      * @param notBefore  受信最早生效时刻（可为 null）
      * @param expires    受信显式失效时刻（可为 null）
@@ -103,20 +96,20 @@ final class AlphaMcpTestSupport {
      */
     static ObjectNode groupAttentionReceiveNode(
             String messageId,
-            String text,
+            String content,
             String occurredAt,
             String receivedAt,
             String type,
-            List<String> links,
+            List<String> relatedIds,
             List<String> items,
             String notBefore,
             String expires) {
-        ObjectNode node = groupReceiveNode(messageId, text, occurredAt, receivedAt);
+        ObjectNode node = groupReceiveNode(messageId, content, occurredAt, receivedAt);
         ObjectNode att = node.putObject("attention");
         att.put("type", type);
-        if (links != null && !links.isEmpty()) {
-            ArrayNode arr = att.putArray("links");
-            for (String link : links) {
+        if (relatedIds != null && !relatedIds.isEmpty()) {
+            ArrayNode arr = att.putArray("relatedIds");
+            for (String link : relatedIds) {
                 arr.add(link);
             }
         }
@@ -126,11 +119,14 @@ final class AlphaMcpTestSupport {
                 arr.add(item);
             }
         }
-        if (notBefore != null) {
-            att.put("notBefore", notBefore);
-        }
-        if (expires != null) {
-            att.put("expires", expires);
+        if (notBefore != null || expires != null) {
+            ObjectNode times = att.putObject("times");
+            if (notBefore != null) {
+                times.put("notBefore", notBefore);
+            }
+            if (expires != null) {
+                times.put("expires", expires);
+            }
         }
         return node;
     }
@@ -142,35 +138,27 @@ final class AlphaMcpTestSupport {
      * @throws IOException 序列化失败时抛出
      */
     static String nextSendJson() throws IOException {
-        ObjectNode node = AlphaProcessHarness.MAPPER.createObjectNode();
-        node.put("op", "next_send");
-        node.put("account_id", AlphaTestSupport.ACCOUNT_ID);
-        node.put("chat_type", "group");
-        node.put("chat_id", AlphaTestSupport.ALLOWED_GROUP_ID);
-        return AlphaProcessHarness.MAPPER.writeValueAsString(node);
+        return Stage2TestSupport.nextSendJson("group", AlphaTestSupport.ALLOWED_GROUP_ID);
     }
 
     /**
-     * 构造 {@code op="send_result"} 适配器回执 JSON 字符串。
+     * 构造 {@code op="send_result"} 适配器回执 JSON 字符串（按正式协议携带会话三元组与 {@code outcome}）。
      *
-     * @param actionKey 动作键
-     * @param ok        是否发送成功
-     * @param messageId 成功时的渠道消息 ID（失败时可为 null）
-     * @param code      失败时的渠道错误码（成功时可为 null）
+     * @param actionKey   动作键
+     * @param ok          是否发送成功（映射为 {@code SUCCESS} / {@code REJECTED}）
+     * @param messageId   成功时的渠道消息 ID（失败时可为 null）
+     * @param channelCode 失败时的渠道错误码（成功时可为 null）
      * @return 单行 JSON
      * @throws IOException 序列化失败时抛出
      */
-    static String sendResultJson(String actionKey, boolean ok, String messageId, String code) throws IOException {
-        ObjectNode node = AlphaProcessHarness.MAPPER.createObjectNode();
-        node.put("op", "send_result");
-        node.put("action_key", actionKey);
-        node.put("ok", ok);
-        if (messageId != null) {
-            node.put("message_id", messageId);
-        }
-        if (code != null) {
-            node.put("code", code);
-        }
-        return AlphaProcessHarness.MAPPER.writeValueAsString(node);
+    static String sendResultJson(String actionKey, boolean ok, String messageId, String channelCode)
+            throws IOException {
+        return Stage2TestSupport.sendResultJson(
+                "group",
+                AlphaTestSupport.ALLOWED_GROUP_ID,
+                actionKey,
+                ok ? "SUCCESS" : "REJECTED",
+                messageId,
+                channelCode);
     }
 }

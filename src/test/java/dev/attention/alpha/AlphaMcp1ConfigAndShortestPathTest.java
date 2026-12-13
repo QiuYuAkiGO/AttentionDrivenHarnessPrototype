@@ -83,10 +83,11 @@ class AlphaMcp1ConfigAndShortestPathTest {
                 String actionKey = next.path("action_key").asText();
                 assertEquals(eventId + "/message", actionKey);
 
-                // 回报真实送达回执，核对 actions[0].delivery=SENT。
+                // 回报真实送达回执，核对回包 type=result / op=send_result 及 actions[0].delivery=SENT。
                 JsonNode ack = harness.sendAndReadJson(
                         sendResultJson(actionKey, true, "qq-msg-m1-1", null), TIMEOUT);
-                assertEquals("ok", ack.path("type").asText());
+                assertEquals("result", ack.path("type").asText());
+                assertEquals("send_result", ack.path("op").asText());
 
                 JsonNode sent = pollProgress(harness, eventId,
                         n -> n.path("actions").isArray()
