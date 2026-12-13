@@ -239,6 +239,24 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
     }
 
     /**
+     * 模拟其他进程直接在 Memory 侧撤回指定原文记录并写入 {@code /v2/changes} 变更流（不经 Alpha 本地控制帧）。
+     *
+     * @param recordId 待撤回的原文记录 ID
+     * @return 变更流中新生成的序号
+     */
+    long retractRecordOutOfBand(String recordId) {
+        StoredRecord rec = records.get(recordId);
+        if (rec == null) {
+            throw new IllegalArgumentException("未知 recordId: " + recordId);
+        }
+        rec.status = "RETRACTED";
+        rec.revision++;
+        long seq = seqGen.incrementAndGet();
+        changes.add(new ChangeItem(seq, "RETRACT", recordId, rec.revision, null));
+        return seq;
+    }
+
+    /**
      * 等待客户端经 {@code /v2/changes} 至少读取到覆盖 {@code targetSeq} 的变更页。
      *
      * @param targetSeq 目标变更序号
