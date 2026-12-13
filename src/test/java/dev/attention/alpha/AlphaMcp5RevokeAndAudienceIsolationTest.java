@@ -75,21 +75,25 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
 
-                // 1) 写入私聊原文并获取其 record_id。
+                // 1) 写入私聊原文并直接从 DURABLE 入站回包获取 record_id 与 revision。
                 JsonNode privRecv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         receiveNode("private", ALLOWED_PRIVATE_PEER_ID, ALLOWED_PRIVATE_PEER_ID, "m-m5-priv",
                                 "2026-12-13T11:00:00Z", "2026-12-13T11:00:01Z", privateSecret, null)),
                         TIMEOUT);
+                assertEquals("DURABLE", privRecv.path("state").asText());
                 String privEv = privRecv.path("event_id").asText();
-                JsonNode privDone = pollProgress(harness, privEv,
-                        n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
-                String recordId = privDone.path("record_id").asText();
+                String recordId = privRecv.path("record_id").asText();
+                long revision = privRecv.path("revision").asLong();
                 assertFalse(recordId.isBlank());
+                pollProgress(harness, privEv,
+                        n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
 
-                // 2) 原作者授权给目标群 CITE。
+                // 2) 原作者授权给目标群 CITE，核对正式 grant 回包 type=result / op=grant。
                 JsonNode grantResp = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
-                        grantNode("m-m5-grant", recordId, 1L, groupConv, "CITE", "临时共享", "2026-12-13T11:00:05Z")),
+                        grantNode("m-m5-grant", recordId, revision, groupConv, "CITE", "临时共享", "2026-12-13T11:00:05Z")),
                         TIMEOUT);
+                assertEquals("result", grantResp.path("type").asText());
+                assertEquals("grant", grantResp.path("op").asText());
                 String grantId = grantResp.path("grant_id").asText();
                 assertFalse(grantId.isBlank());
 
