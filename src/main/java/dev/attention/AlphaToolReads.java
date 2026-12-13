@@ -11,8 +11,12 @@ import dev.attention.AlphaQuestionMemory.Unavailable;
 
 /** 以受众、入站上界和业务时钟冻结检索范围。缓存只活到分支终止。 */
 final class AlphaToolReads {
-  private final AlphaForegroundStore store;
-  private final String eventId;
+  /** 每次物理搜索前由单写线程登记额度，工作线程只等待确认。 */
+  interface Reservation {
+    /** 中断后不再发起下一次读取。 */
+    void reserve() throws InterruptedException;
+  }
+  private final Reservation reservation;
   private final AlphaQuestionMemory memory;
   private final AlphaQuestionTopics topics;
   private final AlphaQuestion.Input input;
@@ -28,10 +32,10 @@ final class AlphaToolReads {
 
   /** 只收集受众内早于本问的来源身份；所有正文仍须经 Memory 当前权限回读。 */
   AlphaToolReads(AlphaLedger ledger,AlphaForegroundStore store,AlphaForegroundStore.Task task,
-      AlphaConfig config,String stream,AlphaMemory backend,long head,ObjectNode progress) throws SQLException {
-    this.store=store;
-    eventId=task.id();
-    route=progress;
+      AlphaConfig config,String stream,AlphaMemory backend,long head,ObjectNode progress,
+      Reservation reservation) throws SQLException {
+    this.reservation=reservation;
+    route=progress.deepCopy();
     memory=new AlphaQuestionMemory(backend,stream,(ObjectNode)task.request().get("context"),
         Instant.parse(task.request().get("occurred_at").asText()),head,config.recallProfile(),route.deepCopy());
     input=new AlphaQuestionSnapshot(config,ledger,stream).freeze(task);
@@ -68,6 +72,24 @@ final class AlphaToolReads {
     }
     plan=store.reserveDeltas(task.id(),List.copyOf(pending.values()));
     incomplete=plan.omitted() || input.undetermined();
+  }
+
+  /** 仅在工作任务返回后将本轮物理用量合并至宿主的步骤记录。 */
+  void mergeCounts(ObjectNode target) {
+    memory.counts(target);
+    target.put("read_topics_calls",route.path("read_topics_calls").asInt());
+  }
+
+  /** 在独立工作线程准备首轮工具输入，绝不读写账本。 */
+  void prepare(ObjectNode user) throws InterruptedException {
+    memory.beginRequest();
+    try { user.set("directory",Json.M.valueToTree(directory())); }
+    catch (Unavailable e) {
+      user.putArray("directory");
+      user.put("directory_unavailable",true);
+    }
+    try { user.set("recent_context",recent()); }
+    catch (Unavailable e) { incomplete=true; user.putArray("recent_context"); }
   }
 
   /** 近期对话与增量共享同一批已保留的条目，只展示当前仍能引用的原文。 */
@@ -167,7 +189,7 @@ final class AlphaToolReads {
     if (route.path("recall_calls").asInt()>=5) return error("BUDGET_EXHAUSTED","","本问已用完五次补查");
     var refs=new LinkedHashSet<Ref>();
     // 先落盘再发出物理请求，进程在网络等待期崩溃也不能回收额度。
-    store.saveRoute(eventId,route.deepCopy().put("recall_calls",route.path("recall_calls").asInt()+1));
+    reservation.reserve();
     for (var hit:memory.recall(args.get("gap").asText())) {
       var ref=AlphaQuestionTopics.reference(hit.path("ref"));
       if (ref!=null && metadata.containsKey(ref) && AlphaQuestion.direct(ref,hit)) refs.add(ref);

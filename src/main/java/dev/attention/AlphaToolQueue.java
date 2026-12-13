@@ -188,7 +188,13 @@ final class AlphaToolQueue {
     final boolean analysis;
     final ObjectNode route;
     final List<String> targets;
-    final AlphaToolDialog dialog;
+    AlphaToolDialog dialog;
+    final Thread writer = Thread.currentThread();
+    final ObjectNode user;
+    final String branch;
+    final Set<String> names=new LinkedHashSet<>();
+    Future<Result> reading;
+    volatile CompletableFuture<Void> reservation;
     final String text;
     final AlphaEvidence.Ref source;
     final String analysisKey;
@@ -200,6 +206,7 @@ final class AlphaToolQueue {
 
     /** 根据已提交状态裁剪可用动作，目标和正文均取自受信入账记录。 */
     Turn(Task t,boolean background,List<String> links) throws SQLException,InterruptedException {
+      started=System.nanoTime();
       task=t;
       analysis=background;
       targets=links;
@@ -208,9 +215,7 @@ final class AlphaToolQueue {
       var effective=ledger.find(analysisKey);
       source=AlphaEvidence.Ref.read(effective.details());
       text=Json.parse(effective.request()).path("content").asText();
-      String branch;
-      var names=new LinkedHashSet<String>();
-      var user=Json.obj("as_of",t.request().path("occurred_at"),"timezone",ZoneId.systemDefault().getId());
+      user=Json.obj("as_of",t.request().path("occurred_at"),"timezone",ZoneId.systemDefault().getId());
       var event=Json.obj("speaker",t.request().path("speaker"),"text",text);
       if (analysis) {
         branch="background_analysis";
@@ -235,14 +240,7 @@ final class AlphaToolQueue {
           user.set("event",event.put("received_at",t.received().toString()).put("type",wake?"reminder":t.type())
               .put("explicit_reply_to",t.replyId()).put("nudge_count",store.nudgeCount(t.id(),Instant.now())));
           user.set("conversation",Json.obj("type",t.chatType()));
-          reads=new AlphaToolReads(ledger,store,t,config,stream,backend,watermark.getAsLong(),route);
-          try { user.set("directory",Json.M.valueToTree(reads.directory())); }
-          catch (AlphaQuestionMemory.Unavailable e) {
-            user.putArray("directory");
-            user.put("directory_unavailable",true);
-          }
-          try { user.set("recent_context",reads.recent()); }
-          catch (AlphaQuestionMemory.Unavailable e) { user.putArray("recent_context"); }
+          reads=new AlphaToolReads(ledger,store,t,config,stream,backend,watermark.getAsLong(),route,this::reserveRecall);
           var history=user.putArray("committed_steps");
           if (wake) history.add(Json.obj("state","SCHEDULED","wake_at",t.modelTimes().path("wake_at")));
           if (plain) {
@@ -256,7 +254,50 @@ final class AlphaToolQueue {
           }
         }
       }
-      dialog=new AlphaToolDialog(branch,names,user,this::dispatch);
+      route.put(key("before"),route.path(key("ms")).asLong());
+      if (reads==null) {
+        dialog=new AlphaToolDialog(branch,names,user,this::dispatch);
+        settle();
+      } else if (reserveRead()) {
+        reading=model.submit(() -> {
+          reads.prepare(user);
+          return Result.CONTINUE;
+        });
+      }
+    }
+
+    /** 为活动读取预留上限，避免重启清空尚未结算的首轮准备时间。 */
+    private boolean reserveRead() throws SQLException {
+      long used=route.path(key("ms")).asLong();
+      if (used>=180000) return false;
+      route.put(key("before"),used).put(key("ms"),Math.min(180000,used+30000));
+      store.saveRoute(task.id(),route);
+      return true;
+    }
+
+    /** 工作线程不能直接操作 SQLite。收到单写线程确认才开始一次物理搜索。 */
+    private void reserveRecall() throws InterruptedException {
+      var ticket=new CompletableFuture<Void>();
+      reservation=ticket;
+      try { ticket.get(); }
+      catch (ExecutionException e) { throw new IllegalStateException(e.getCause()); }
+    }
+
+    /** 仅当前步骤可以确认额度。取消时关闭工作线程，未处理的请求随该步骤作废。 */
+    private void grantRecall() throws SQLException {
+      var ticket=reservation;
+      if (ticket==null) return;
+      reservation=null;
+      route.put("recall_calls",route.path("recall_calls").asInt()+1);
+      store.saveRoute(task.id(),route);
+      ticket.complete(null);
+    }
+
+    /** 解码和分派仍由正式 MCP 会话完成，工作线程只能受理已知的只读工具。 */
+    private boolean readCall(JsonNode body) {
+      String tool=body.path("choices").path(0).path("message").path("tool_calls").path(0)
+          .path("function").path("name").asText();
+      return reads!=null && ("read_topics".equals(tool) || "search_memory".equals(tool));
     }
 
     /** 按分支独立记录预算，避免后台失败覆盖前台交付结果。 */
@@ -272,6 +313,23 @@ final class AlphaToolQueue {
 
     /** 恢复只从已提交边界继续；先保留上限，再把云请求交给工作线程。 */
     boolean advance() throws SQLException,InterruptedException {
+      if (reading!=null) {
+        long elapsed=(System.nanoTime()-started)/1_000_000;
+        if (elapsed+route.path(key("before")).asLong()>=180000) return fail("STEP_BUDGET_EXHAUSTED");
+        if (elapsed>=30000) return fail("DEPENDENCY_UNAVAILABLE");
+        grantRecall();
+        if (!reading.isDone()) return false;
+        Result result;
+        try { result=reading.get(); }
+        catch (ExecutionException e) { throw new IllegalStateException("读取工作线程失败",e.getCause()); }
+        reading=null;
+        settle();
+        reads.mergeCounts(route);
+        if (dialog==null) dialog=new AlphaToolDialog(branch,names,user,this::dispatch);
+        if (result==Result.DEPENDENCY_UNAVAILABLE) return fail("DEPENDENCY_UNAVAILABLE");
+        if (result==Result.CONTINUE) errors=0;
+        else if (++errors>=3) return fail("MODEL_OUTPUT_INVALID");
+      }
       if (future!=null) {
         if (!future.isDone()) return false;
         settle();
@@ -287,6 +345,12 @@ final class AlphaToolQueue {
           } else return fail(temporary ? "DEPENDENCY_UNAVAILABLE" : "MODEL_UNAVAILABLE");
         } else {
           retries=0;
+          if (readCall(reply.body())) {
+            started=System.nanoTime();
+            if (!reserveRead()) return fail("STEP_BUDGET_EXHAUSTED");
+            reading=model.submit(() -> dialog.accept(reply.body()));
+            return false;
+          }
           long beforeTool = System.nanoTime();
           var result=dialog.accept(reply.body());
           route.put(key("ms"),route.path(key("ms")).asLong()+(System.nanoTime()-beforeTool)/1_000_000);
@@ -335,6 +399,7 @@ final class AlphaToolQueue {
     ObjectNode dispatch(String name,ObjectNode args) {
       try {
         if (name.equals("read_topics") || name.equals("search_memory")) return reads.call(name,args);
+        if (Thread.currentThread()!=writer) throw new IllegalStateException("只读线程拒绝写入");
         var result = new ObjectNode[1];
         ledger.transaction(() -> result[0] = commitOnce(name,args));
         return result[0];
@@ -435,7 +500,8 @@ final class AlphaToolQueue {
     /** 撤销未完成调用并销毁本分支上下文。 */
     @Override public void close() {
       if (future!=null) future.cancel(true);
-      dialog.close();
+      if (reading!=null) reading.cancel(true);
+      if (dialog!=null) dialog.close();
     }
   }
 }

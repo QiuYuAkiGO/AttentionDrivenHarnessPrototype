@@ -50,6 +50,9 @@ final class AlphaSession {
     /** 由唯一账本线程按到达顺序取帧，最多等待一轮定时检查。 */
     Input poll() throws InterruptedException { return queue.poll(100, TimeUnit.MILLISECONDS); }
 
+    /** 已到达的控制帧应先于读取结果生效，避免在撤权排队期间提交旧答。 */
+    synchronized boolean waiting() { return pending!=null || !queue.isEmpty(); }
+
     /** 返回当前无等待帧的时刻，或任一尚未处理帧的最早接收时刻。 */
     synchronized long idleCutoff() {
       var head = queue.peek();
@@ -158,8 +161,10 @@ final class AlphaSession {
           // 优先按已收帧的时间结算，避免定时检查抢过队列里的有效回执。
           foreground.expireSends(queue.idleCutoff());
         }
+        if (queue.waiting()) continue;
         var entry = ledger.nextPending(config);
         if (entry != null) reconcile(entry);
+        if (queue.waiting()) continue;
         foreground.tick(dreaming);
         dreaming.tick(foreground.idle());
       }
