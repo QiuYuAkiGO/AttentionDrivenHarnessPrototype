@@ -35,6 +35,24 @@ MCP（Model Context Protocol）在这里连接 Alpha 和模型可调用的工具
 
 `structuredContent` 是下文定义的结果对象，`content` 只放同一对象的 JSON 文本副本。Alpha 只消费一次结构化结果。该回包表示本地提交成功，不会被当成第二条聊天消息。模型供应商的工具调用格式见 [03 第 2 节](03-model.md)。
 
+### 1.2 Java 进程内传输边界
+
+宿主在 `dev.attention` 包内使用 `AlphaMcpSession`。每个实例只服务一个已绑定的分支，正常流程和恢复后重建的分支都经此入口。它不向渠道暴露 JSON-RPC，也不提供直接读写账本的接口。
+
+| 签名 | 契约 |
+|---|---|
+| `static AlphaMcpSession open(Set<String> visibleTools, BiFunction<String, ObjectNode, ObjectNode> invoke)` | 宿主按第 2 节选定可用工具，把集合快照和绑定当前会话、步骤及提交资格的业务处理器交给服务。通道初始未握手。 |
+| `Optional<byte[]> exchange(byte[] utf8)` | 一次交付一条完整的 UTF-8 JSON-RPC 消息。已完成的请求返回完整响应字节，通知和被取消且尚未响应的请求返回 `Optional.empty()`。握手、列举、协议错误和取消均由通道处理。 |
+| `public void close()` | 实现 `AutoCloseable`，关闭可重复。关闭后再调用 `exchange` 抛出 `IllegalStateException`，不执行工具。 |
+
+`Set` 与 `Optional` 来自 `java.util`，`BiFunction` 来自 `java.util.function`，`ObjectNode` 来自 Jackson 的 `com.fasterxml.jackson.databind.node`。通道按 [04 §2](04-prompts.md) 和本文附录提供工具描述与结构，不依赖模型返回的声明。工具顺序不承载权限。
+
+1. 完成 `initialize` 和 `notifications/initialized` 前，`tools/list`、`tools/call` 返回本通道的未就绪错误 `-32002`。未知或当前分支不可见的工具按 §6 返回 `-32602`。以上路径均不调用业务处理器。
+2. 通道核对调用外壳和可见名称后，把工具名与解码一次的参数对象传给 `invoke.apply(name, arguments)`。处理器负责工具参数和业务状态，返回 §1.1 或 §6 规定的完整工具结果对象（含 `isError`，不含 JSON-RPC 外壳）。通道将它作为 `result` 与原请求 ID 配对。每次获准的调用只分派一次。重放与互斥提交由 §6 的业务键处理。
+3. 等待业务处理器期间必须能接收取消通知。宿主先撤销旧分支提交资格，再通知通道丢弃迟到结果。取消和关闭均不回滚已提交动作，写入状态不明按 §6.2 恢复。
+
+**验收范围。** 通道握手、消息格式、工具清单与分派从上述正式接口核对。调度、实际取数、交付、归纳和恢复仍从 `dev.attention.Main.main(String[] args)` 启动 `alpha --config <文件>`，使用受信 JSONL、模型端点、Memory 请求与公开结果核对。通道处理器的替身只能用于验证传输协议，不能据此判定业务写入或发送成功。
+
 ## 2. 工具目录
 
 未写“可选”的字段均必填。以下规则限于应用工具的参数和结构化结果。对象拒绝未知字段、重复键和未约定的 null。整数按十进制整数字面量解析，布尔、数字字符串与浮点字面量不代替整数。长度均为 Unicode 码点。非空文字须至少有一个非空白字符，校验不改变原值。本文的状态名按原样区分大小写。
