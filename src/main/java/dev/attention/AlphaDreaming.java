@@ -136,13 +136,54 @@ final class AlphaDreaming {
     acceptedNanos.putIfAbsent(arrivalKey(scope, key), System.nanoTime());
   }
 
+  /**
+   * 从受信渠道校验并冻结的撤权路径读取授权键，未决请求尚无回执可用。
+   * @param path 账本中的控制路径
+   * @return 被撤销的授权键，其他操作返回空值
+   */
+  private static String revokedGrant(String path) {
+    String prefix = AlphaControl.GRANTS + "/";
+    String suffix = "/revoke";
+    return path.startsWith(prefix) && path.endsWith(suffix) && path.length() > prefix.length() + suffix.length()
+        ? path.substring(prefix.length(), path.length() - suffix.length()) : null;
+  }
+
+  /**
+   * 在持久回执或启动重放事务中补齐撤权变更，保留首次入站次序及已有消费状态。
+   * @param key 撤权事件键
+   * @param grantId 路径中的授权键
+   * @param grant 原始授权的目标受众和来源修订
+   * @throws SQLException 无法确认入站登记时保留映射，交由账本回滚
+   */
+  private void confirmRevoke(String key, String grantId, Grant grant) throws SQLException {
+    // 旧进程可能只保存了待对账命令，补行时也必须沿用其最初的入站序号。
+    try (var sql = ledger.connection().prepareStatement("""
+        INSERT INTO wiki_inbound
+          (scope_key,event_key,inbound_seq,kind,arrived_at,record_id,record_rev,target_id,target_rev,ready)
+        SELECT ?,event_key,global_seq,'INVALIDATION',CAST(unixepoch(received_at,'subsec')*1000 AS INTEGER),
+               ?,?,?,?,1 FROM alpha_inbound WHERE event_key=?
+        ON CONFLICT(scope_key,event_key) DO UPDATE SET
+          record_id=excluded.record_id, record_rev=excluded.record_rev,
+          target_id=excluded.target_id, target_rev=excluded.target_rev, ready=1
+        """)) {
+      sql.setString(1, grant.scope());
+      sql.setString(2, grant.recordId());
+      sql.setLong(3, grant.revision());
+      sql.setString(4, grant.recordId());
+      sql.setLong(5, grant.revision());
+      sql.setString(6, key);
+      if (sql.executeUpdate() != 1) throw new SQLException("撤权事件缺少入站次序");
+    }
+    ledger.update("DELETE FROM wiki_grant WHERE grant_id=?", grantId);
+  }
+
   /** 首次接受控制命令时登记其影响的受众与变更类型。 */
   void onControlAccepted(AlphaControl control) throws SQLException {
     Long inbound = ledger.inboundSeq(control.key());
     if (inbound == null) return;
     String path = control.path();
-    if (path.startsWith(AlphaControl.GRANTS) && path.endsWith("/revoke")) {
-      String grantId = control.request().path("grant_id").asText();
+    String grantId = revokedGrant(path);
+    if (grantId != null) {
       var grant = grant(grantId);
       if (grant == null) return;
       enqueue(grant.scope(), control.key(), inbound, "INVALIDATION", null);
@@ -217,16 +258,10 @@ final class AlphaDreaming {
       }
       return;
     }
-    if (path.startsWith(AlphaControl.GRANTS) && path.endsWith("/revoke")) {
-      String grantId = path.substring(AlphaControl.GRANTS.length() + 1,
-          path.length() - "/revoke".length());
+    String grantId = revokedGrant(path);
+    if (grantId != null) {
       var grant = grant(grantId);
-      if (grant == null) return;
-      ledger.update("""
-          UPDATE wiki_inbound SET target_id=?, target_rev=?, ready=1
-           WHERE scope_key=? AND event_key=?
-          """, grant.recordId(), grant.revision(), grant.scope(), entry.key());
-      ledger.update("DELETE FROM wiki_grant WHERE grant_id=?", grantId);
+      if (grant != null) confirmRevoke(entry.key(), grantId, grant);
     }
   }
 
@@ -1495,23 +1530,18 @@ final class AlphaDreaming {
         if (ready(details)) fillCorrection(scope, event.key(), kind, details);
         continue;
       }
-      if (path.startsWith(AlphaControl.GRANTS) && path.endsWith("/revoke")) {
-        String grantId = details.path("grant_id").asText();
-        var grant = grant(grantId);
+      String revoked = revokedGrant(path);
+      if (revoked != null) {
+        var grant = grant(revoked);
         if (grant == null) continue;
-        ledger.update("""
-            INSERT OR IGNORE INTO wiki_inbound
-              (scope_key,event_key,inbound_seq,kind,arrived_at,codepoints,ready,consumed)
-            VALUES (?,?,?,?,?,?,?,0)
-            """, grant.scope(), event.key(), inbound, "INVALIDATION", arrived, null,
-            durable ? 1 : 0);
         if (durable) {
+          ledger.transaction(() -> confirmRevoke(event.key(), revoked, grant));
+        } else {
           ledger.update("""
-              UPDATE wiki_inbound SET record_id=?,record_rev=?,target_id=?,target_rev=?,ready=1
-               WHERE scope_key=? AND event_key=?
-              """, grant.recordId(), grant.revision(), grant.recordId(), grant.revision(),
-              grant.scope(), event.key());
-          ledger.update("DELETE FROM wiki_grant WHERE grant_id=?", grantId);
+              INSERT OR IGNORE INTO wiki_inbound
+                (scope_key,event_key,inbound_seq,kind,arrived_at,ready,consumed)
+              VALUES (?,?,?,'INVALIDATION',?,0,0)
+              """, grant.scope(), event.key(), inbound, arrived);
         }
         continue;
       }
