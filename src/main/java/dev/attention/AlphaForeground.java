@@ -57,6 +57,10 @@ final class AlphaForeground implements AutoCloseable {
   /** 与入站回执同事务登记新协议任务和归纳资格。 */
   void durable(String key) throws SQLException {
     if (key.startsWith("msg:")) queue.register(store.task(key));
+    else {
+      var command = ledger.find(key);
+      if (AlphaControl.CORRECTIONS.equals(command.path())) queue.correct(command);
+    }
   }
 
   /** 本地落账后即检查可信的加急指令，无需等待其 Memory 回执。 */

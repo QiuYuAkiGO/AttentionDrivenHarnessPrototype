@@ -65,7 +65,7 @@ final class AlphaQuestionSnapshot implements AlphaQuestionState {
         LEFT JOIN events e ON e.path='/v2/ingest' AND e.state='DURABLE'
           AND json_extract(e.details,'$.record_id')=c.record_id
           AND json_extract(e.details,'$.revision')=c.record_rev
-        LEFT JOIN alpha_classification original ON original.event_id=e.event_id
+        LEFT JOIN alpha_classification original ON original.event_id=coalesce(e.event_id,c.event_key)
         WHERE c.scope_key=? AND i.inbound_seq<=?
         ORDER BY c.seq
         """)) {

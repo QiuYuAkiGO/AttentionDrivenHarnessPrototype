@@ -44,6 +44,51 @@ final class AlphaToolQueue {
         "read_topics_calls",0,"recall_calls",0,"cards_calls",0,"error_code",null));
   }
 
+  /**
+   * 持久更正只切换当前有效的输入。保留首次收到的事件以核对重投，已提交交付保持原文。
+   * @param command 通过原作者和修订核验的持久命令
+   * @throws SQLException 更正登记失败时随回执一起回滚
+   */
+  void correct(AlphaLedger.Entry command) throws SQLException {
+    var correction = Json.parse(command.request());
+    var ref = AlphaEvidence.Ref.read(command.details());
+    String original;
+    try (var query = ledger.connection().prepareStatement("""
+        SELECT event_id FROM events WHERE path='/v2/ingest' AND state='DURABLE'
+          AND json_extract(details,'$.record_id')=? AND chat_type=? AND chat_id=?
+        """)) {
+      query.setString(1,ref.id());
+      query.setString(2,command.chatType());
+      query.setString(3,command.chatId());
+      try (var rows=query.executeQuery()) {
+        if (!rows.next()) return;
+        original=rows.getString(1);
+      }
+    }
+    var task=store.task(original);
+    var route=(ObjectNode)store.route(original);
+    if (task==null || route==null || !route.has("protocol")) return;
+    if (ref.revision()<=route.path("effective_revision").asLong(task.receipt().path("revision").asLong())) return;
+
+    // 尚未归类的旧版本已作废，不能再向模型提供，也不能阻塞同受众后续的有效变更。
+    String oldKey=route.path("effective_command").asText(original);
+    ledger.update("UPDATE wiki_inbound SET consumed=1 WHERE event_key=? AND kind='MESSAGE'",oldKey);
+    route.put("effective_command",command.key()).put("effective_revision",ref.revision());
+    if ("RETRACT".equals(correction.path("operation").asText())) {
+      route.put("analysis","NOT_APPLICABLE");
+      if (task.open()) {
+        store.state(original,"FAILED");
+        route.put("outcome","FAILED").put("error_code","STALE_CONTEXT");
+      }
+    } else if (task.type().equals("message")) {
+      // 归纳按修订单独记账，不能沿用旧版事实区间或失败次数。
+      ledger.update("UPDATE wiki_inbound SET kind='MESSAGE' WHERE event_key=?",command.key());
+      route.remove(List.of("analysis_error","analysis_retry_at","analysis_failures","analysis_ms","analysis_calls"));
+      route.put("analysis","PENDING");
+    }
+    store.saveRoute(original,route);
+  }
+
   /** 诊断仅公布公共字段，不泄漏预算恢复现场或原文。 */
   static ObjectNode publicView(JsonNode route) {
     return ((ObjectNode)route).deepCopy().retain("protocol","outcome","analysis","read_topics_calls",
@@ -145,6 +190,8 @@ final class AlphaToolQueue {
     final List<String> targets;
     final AlphaToolDialog dialog;
     final String text;
+    final AlphaEvidence.Ref source;
+    final String analysisKey;
     Future<AlphaModel.ToolReply> future;
     long started, retryAfter;
     int errors, retries;
@@ -157,7 +204,10 @@ final class AlphaToolQueue {
       analysis=background;
       targets=links;
       route=(ObjectNode)store.route(t.id());
-      text=t.request().path("content").asText();
+      analysisKey=route.path("effective_command").asText(t.id());
+      var effective=ledger.find(analysisKey);
+      source=AlphaEvidence.Ref.read(effective.details());
+      text=Json.parse(effective.request()).path("content").asText();
       String branch;
       var names=new LinkedHashSet<String>();
       var user=Json.obj("as_of",t.request().path("occurred_at"),"timezone",ZoneId.systemDefault().getId());
@@ -165,7 +215,7 @@ final class AlphaToolQueue {
       if (analysis) {
         branch="background_analysis";
         names.add("submit_analysis");
-        event.set("ref",AlphaEvidence.Ref.read(t.receipt()).json());
+        event.set("ref",source.json());
         event.set("occurred_at",t.request().path("occurred_at"));
         user.set("target",event.put("codepoint_length",text.codePointCount(0,text.length())));
         user.putArray("context_hint");
@@ -297,7 +347,7 @@ final class AlphaToolQueue {
 
     /** 传输调用号只在对话内有效，跨重启以业务步骤和解码参数恢复原回执。 */
     private ObjectNode commitOnce(String name, ObjectNode args) throws SQLException {
-      String step = analysis ? "analysis/1" : task.type().equals("checklist") ? "item/" + task.count()
+      String step = analysis ? "analysis/1/"+source.id()+"/"+source.revision() : task.type().equals("checklist") ? "item/" + task.count()
           : task.modelTimes().has("wake_at") ? "wake/0" : "initial/0";
       try (var query = ledger.connection().prepareStatement(
           "SELECT tool,arguments,result FROM alpha_tool_commit WHERE event_id=? AND step=?")) {
@@ -346,7 +396,7 @@ final class AlphaToolQueue {
       boolean done=!list || index+1==task.attention().get("items").size();
       String actionKey=task.id()+(list?"/item:"+index:"/message");
       var action=new Action(actionKey,task.id(),list?"append":"notify",index,value,Json.obj().arrayNode(),
-          AlphaEvidence.json(Set.of(AlphaEvidence.Ref.read(task.receipt()))),"QUEUED",null);
+          AlphaEvidence.json(Set.of(source)),"QUEUED",null);
       var result=Json.obj("state","QUEUED");
       if (list) result.put("index",index);
       route.put("outcome","QUEUED").put("step_calls",0).put("step_ms",0);
@@ -377,7 +427,7 @@ final class AlphaToolQueue {
       AlphaClassification parsed;
       try { parsed=AlphaClassification.parse(row,text); }
       catch (IllegalArgumentException e) { return error("INVALID_ARGUMENT","/fact_spans","仅混合消息需要有序不相交的原文事实区间"); }
-      store.classify(task.id(),parsed);
+      store.classify(analysisKey,parsed);
       store.saveRoute(task.id(),route.put("analysis","RECORDED"));
       return success(Json.obj("state","RECORDED"));
     }

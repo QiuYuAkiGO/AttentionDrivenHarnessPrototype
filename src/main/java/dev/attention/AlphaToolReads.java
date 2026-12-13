@@ -44,7 +44,7 @@ final class AlphaToolReads {
         SELECT i.record_id,i.record_rev,i.codepoints,i.consumed,c.classification,e.request
         FROM wiki_inbound i JOIN events e ON e.event_id=i.event_key
         LEFT JOIN alpha_classification c ON c.event_id=e.event_id
-        WHERE i.scope_key=? AND i.kind='MESSAGE' AND i.ready=1 AND i.inbound_seq<?
+        WHERE e.path='/v2/ingest' AND i.scope_key=? AND i.kind='MESSAGE' AND i.ready=1 AND i.inbound_seq<?
         ORDER BY i.inbound_seq
         """)) {
       q.setString(1,scope);
