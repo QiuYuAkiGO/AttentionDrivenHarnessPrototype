@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 record AlphaConfig(
     Path directory, URI memory, String character, String source, String token,
     String account, Set<String> groups, Set<String> peers, String grantToken,
-    String provider, Path modelConfig, int maxScoreAttempts, String recallProfile, int scoreProtocolVersion, boolean tools) {
+    String provider, Path modelConfig, String recallProfile) {
   static final Pattern ACCOUNT = Pattern.compile("[1-9][0-9]{4,15}");
   static final Pattern GROUP = Pattern.compile("[1-9][0-9]{0,19}");
   private static final Pattern ORIGIN = Pattern.compile("http://127\\.0\\.0\\.1:[0-9]{1,5}");
@@ -79,35 +79,12 @@ record AlphaConfig(
     if (!props.getProperty("adapter", "mock").equals("mock")) throw invalid("adapter");
     String recallProfile = props.getProperty("recallProfile", "QUICK");
     if (!Set.of("QUICK", "THINKING").contains(recallProfile)) throw invalid("recallProfile");
-    boolean tools = props.containsKey("interactionProtocol");
-    if (tools) {
-      if (!"alpha-tools/1".equals(props.getProperty("interactionProtocol"))) throw invalid("interactionProtocol");
-      for (String old : Set.of("scoreProtocolVersion","maxScoreAttempts"))
-        if (props.containsKey(old)) throw invalid(old);
-      if (!provider.equals("cloud")) throw invalid("provider");
-    }
-    String scoreProtocol = props.getProperty("scoreProtocolVersion", "2");
-    if (!Set.of("2", "3").contains(scoreProtocol)) throw invalid("scoreProtocolVersion");
+    if (!"alpha-tools/1".equals(props.getProperty("interactionProtocol"))) throw invalid("interactionProtocol");
+    for (String old : Set.of("scoreProtocolVersion","maxScoreAttempts"))
+      if (props.containsKey(old)) throw invalid(old);
     return new AlphaConfig(directory, memory, character, source, token, account,
         allowlist(props, "allowedGroupIds", GROUP), allowlist(props, "allowedPrivatePeerIds", ACCOUNT),
-        grantToken, provider, modelConfig, scoreAttempts(props), recallProfile, Integer.parseInt(scoreProtocol), tools);
-  }
-
-  /**
-   * 校验包含首次调用在内的评分总次数。
-   * @param props Alpha 启动配置
-   * @return 正整数次数上限
-   */
-  private static int scoreAttempts(Properties props) {
-    String value = props.getProperty("maxScoreAttempts", "3");
-    if (!value.matches("[0-9]+")) throw invalid("maxScoreAttempts");
-    try {
-      int attempts = Integer.parseInt(value);
-      if (attempts > 0) return attempts;
-    } catch (NumberFormatException e) {
-      throw invalid("maxScoreAttempts");
-    }
-    throw invalid("maxScoreAttempts");
+        grantToken, provider, modelConfig, recallProfile);
   }
 
   /** 读取指定环境变量中的 HTTP 凭据，不在错误中附带凭据值。 */

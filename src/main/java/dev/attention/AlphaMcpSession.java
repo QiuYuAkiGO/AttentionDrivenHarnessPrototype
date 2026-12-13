@@ -40,7 +40,7 @@ final class AlphaMcpSession implements AutoCloseable {
 
   /** 以严格 UTF-8 解码单条消息，拒绝重复字段和尾随数据。 */
   static JsonNode parse(String value) throws IOException {
-    return Json.M.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(value);
+    return Json.M.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(value);
   }
 
   /** 编码一对一 JSON-RPC 结果，绝不外带宿主上下文。 */

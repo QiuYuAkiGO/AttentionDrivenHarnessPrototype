@@ -36,6 +36,9 @@ final class AlphaToolQueue {
 
   /** 在持久回执事务内登记协议和归纳工作，后续按事件键关联各次交付。 */
   void register(Task task) throws SQLException {
+    // 受信任务没有待分析的普通消息，不能让它永久挡住整理水位。
+    if (!task.type().equals("message"))
+      store.classify(task.id(), new AlphaClassification(AlphaClassification.Kind.TASK, Json.M.createArrayNode()));
     store.saveRoute(task.id(),Json.obj("protocol","alpha-tools/1","outcome","PENDING",
         "analysis",task.type().equals("message")?"PENDING":"NOT_APPLICABLE",
         "read_topics_calls",0,"recall_calls",0,"cards_calls",0,"error_code",null));
@@ -94,7 +97,10 @@ final class AlphaToolQueue {
   private Task pendingAnalysis() throws SQLException {
     try (var sql=ledger.connection().createStatement(); var rows=sql.executeQuery("""
         SELECT r.event_id FROM alpha_question_route r JOIN events e USING(event_id)
-        WHERE e.state='DURABLE' AND json_extract(r.route,'$.analysis')='PENDING' ORDER BY e.rowid
+        WHERE e.state='DURABLE' AND (json_extract(r.route,'$.analysis')='PENDING'
+          OR (json_extract(r.route,'$.analysis')='FAILED'
+              AND json_extract(r.route,'$.analysis_retry_at') <= unixepoch('subsec')*1000))
+        ORDER BY e.rowid
         """)) {
       while (rows.next()) {
         Task t=store.task(rows.getString(1));
@@ -185,8 +191,10 @@ final class AlphaToolQueue {
             user.putArray("directory");
             user.put("directory_unavailable",true);
           }
-          user.putArray("recent_context");
-          user.putArray("committed_steps");
+          try { user.set("recent_context",reads.recent()); }
+          catch (AlphaQuestionMemory.Unavailable e) { user.putArray("recent_context"); }
+          var history=user.putArray("committed_steps");
+          if (wake) history.add(Json.obj("state","SCHEDULED","wake_at",t.modelTimes().path("wake_at")));
           if (plain) {
             names.add("finish_without_reply");
             if (!links.isEmpty()) {
@@ -222,13 +230,16 @@ final class AlphaToolQueue {
         catch (ExecutionException e) { throw new IllegalStateException("模型工作线程失败",e.getCause()); }
         future=null;
         if (reply.status()!=200) {
-          if ((reply.status()>=500 || reply.status()==408 || reply.status()==429) && retries++==0) {
+          boolean temporary = reply.status()>=500 || reply.status()==408 || reply.status()==429;
+          if (temporary && retries++==0) {
             retryAfter=System.nanoTime()+1_000_000_000L;
             route.put(key("ms"),route.path(key("ms")).asLong()+1000);
-          } else return fail("MODEL_UNAVAILABLE");
+          } else return fail(temporary ? "DEPENDENCY_UNAVAILABLE" : "MODEL_UNAVAILABLE");
         } else {
           retries=0;
+          long beforeTool = System.nanoTime();
           var result=dialog.accept(reply.body());
+          route.put(key("ms"),route.path(key("ms")).asLong()+(System.nanoTime()-beforeTool)/1_000_000);
           if (databaseFailure!=null) throw databaseFailure;
           if (result==Result.FINISHED) return true;
           if (result==Result.CONTINUE) errors=0;
@@ -251,7 +262,15 @@ final class AlphaToolQueue {
     /** 前台失败与后台归纳失败独立记账。 */
     boolean fail(String code) throws SQLException {
       ledger.transaction(()->{
-        if (analysis) route.put("analysis","FAILED").put("analysis_error",code);
+        if (analysis) {
+          int count = route.path("analysis_failures").asInt()+1;
+          route.put("analysis","FAILED").put("analysis_error",code).put("analysis_failures",count);
+          route.remove("analysis_retry_at");
+          if (count <= 2 && !"MODEL_UNAVAILABLE".equals(code)) {
+            route.put("analysis_retry_at",System.currentTimeMillis()+(count==1 ? 30000 : 120000));
+            route.put("analysis_calls",0).put("analysis_ms",0);
+          } else System.err.println(Json.str(Json.obj("level","WARN","code",code,"event_id",task.id())));
+        }
         else {
           store.state(task.id(),"FAILED");
           route.put("outcome","FAILED").put("error_code",code);
@@ -263,29 +282,59 @@ final class AlphaToolQueue {
 
     /** 数据库异常由宿主处理，不交给模型重试未知写入。 */
     ObjectNode dispatch(String name,ObjectNode args) {
-      try { return apply(name,args); }
+      try {
+        if (name.equals("read_topics") || name.equals("search_memory")) return reads.call(name,args);
+        var result = new ObjectNode[1];
+        ledger.transaction(() -> result[0] = commitOnce(name,args));
+        return result[0];
+      }
       catch (SQLException e) {
         databaseFailure=e;
         return error("DEPENDENCY_UNAVAILABLE","","账本提交状态待核实");
       }
     }
 
+    /** 传输调用号只在对话内有效，跨重启以业务步骤和解码参数恢复原回执。 */
+    private ObjectNode commitOnce(String name, ObjectNode args) throws SQLException {
+      String step = analysis ? "analysis/1" : task.type().equals("checklist") ? "item/" + task.count()
+          : task.modelTimes().has("wake_at") ? "wake/0" : "initial/0";
+      try (var query = ledger.connection().prepareStatement(
+          "SELECT tool,arguments,result FROM alpha_tool_commit WHERE event_id=? AND step=?")) {
+        query.setString(1,task.id());
+        query.setString(2,step);
+        try (var row = query.executeQuery()) {
+          if (row.next()) {
+            if (name.equals(row.getString(1)) && args.equals(Json.parse(row.getString(2))))
+              return (ObjectNode) Json.parse(row.getString(3));
+            return error("STEP_CONFLICT","","当前步骤已有不同的提交");
+          }
+        }
+      }
+      Task current = store.task(task.id());
+      if (active != this || current == null || !analysis && (!current.state().equals("RUNNING")
+          || current.count() != task.count() || current.expired(Instant.now())))
+        return error("STALE_CONTEXT","","本步骤已失效");
+      ObjectNode result = apply(name,args);
+      if (!result.path("isError").asBoolean())
+        ledger.update("INSERT INTO alpha_tool_commit VALUES (?,?,?,?,?)",
+            task.id(),step,name,Json.str(args),Json.str(result));
+      return result;
+    }
+
     /** 在唯一写线程验证当前步骤并提交，端点无法指定外部地址。 */
     ObjectNode apply(String name,ObjectNode args) throws SQLException {
       if (analysis) return classify(args);
-      if (name.equals("read_topics") || name.equals("search_memory")) return reads.call(name,args);
       if (name.equals("defer_current")) return schedule(args);
       if (name.equals("attach_nudge")) {
         String target=args.get("target").asText();
         if (!targets.contains(target) || !store.task(target).open()) return error("INVALID_ARGUMENT","/target","目标不在办");
-        attach(task,List.of(target));
+        store.attachWithinTransaction(task,List.of(target),true);
+        store.saveRoute(task.id(),route.put("outcome","ATTACHED"));
         return success(Json.obj("state","ATTACHED"));
       }
       if (name.equals("finish_without_reply")) {
-        ledger.transaction(()->{
-          store.state(task.id(),"DONE");
-          store.saveRoute(task.id(),route.put("outcome","NO_REPLY"));
-        });
+        store.state(task.id(),"DONE");
+        store.saveRoute(task.id(),route.put("outcome","NO_REPLY"));
         return success(Json.obj("state","NO_REPLY"));
       }
       boolean list=name.equals("append_current");
@@ -300,7 +349,7 @@ final class AlphaToolQueue {
       var result=Json.obj("state","QUEUED");
       if (list) result.put("index",index);
       route.put("outcome","QUEUED").put("step_calls",0).put("step_ms",0);
-      store.commit(task,action,result,done,stream,task.receipt().path("seq").asLong(),Instant.now(),route);
+      store.commitWithinTransaction(task,action,result,done,route);
       return success(result);
     }
 
@@ -313,11 +362,9 @@ final class AlphaToolQueue {
       if (start>=end || end>text.codePointCount(0,text.length()) || !wake.isAfter(Instant.now()) || task.expired(wake))
         return error("INVALID_ARGUMENT","/request","需要有效原文范围和有效期内的未来唤醒时间");
       String at=wake.toString();
-      ledger.transaction(()->{
-        store.modelTimes(task.id(),Json.obj("notBefore",at,"wake_at",at,"request",span));
-        store.state(task.id(),"PAUSED");
-        store.saveRoute(task.id(),route.put("outcome","SCHEDULED").put("step_calls",0).put("step_ms",0));
-      });
+      store.modelTimes(task.id(),Json.obj("notBefore",at,"wake_at",at,"request",span));
+      store.state(task.id(),"PAUSED");
+      store.saveRoute(task.id(),route.put("outcome","SCHEDULED").put("step_calls",0).put("step_ms",0));
       return success(Json.obj("state","SCHEDULED","wake_at",at));
     }
 
@@ -329,10 +376,8 @@ final class AlphaToolQueue {
       AlphaClassification parsed;
       try { parsed=AlphaClassification.parse(row,text); }
       catch (IllegalArgumentException e) { return error("INVALID_ARGUMENT","/fact_spans","仅混合消息需要有序不相交的原文事实区间"); }
-      ledger.transaction(()->{
-        store.classify(task.id(),parsed);
-        store.saveRoute(task.id(),route.put("analysis","RECORDED"));
-      });
+      store.classify(task.id(),parsed);
+      store.saveRoute(task.id(),route.put("analysis","RECORDED"));
       return success(Json.obj("state","RECORDED"));
     }
 

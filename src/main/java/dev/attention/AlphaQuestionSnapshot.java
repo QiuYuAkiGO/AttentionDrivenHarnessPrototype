@@ -118,6 +118,13 @@ final class AlphaQuestionSnapshot implements AlphaQuestionState {
     }
   }
 
+  /** 整理只能继承本批开始时的活动代，禁止回退到已被替换的旧页面。 */
+  AlphaQuestionTopics.Generation baseline(AlphaDreaming.Frozen frozen, String conversation) throws SQLException {
+    if (frozen.baseGeneration()==null) return null;
+    var base=published(frozen.scopeKey(),conversation,frozen.throughSeq());
+    return base!=null && frozen.baseGeneration().equals(base.generation().id()) ? base.generation() : null;
+  }
+
   /** 只沿活动指针向前找已发布且在问题水位内的完整代。 */
   private Published published(String scope, String audience, long through) throws SQLException {
     try (var query = ledger.connection().prepareStatement("""

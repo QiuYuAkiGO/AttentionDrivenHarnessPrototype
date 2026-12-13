@@ -466,19 +466,41 @@ final class AlphaDreaming {
   }
 
   /** 在唯一写线程准备可见材料，后台模型不访问数据库和发布指针。 */
-  private java.util.concurrent.Future<String> submitDream(Job job, boolean organize) throws SQLException {
-    if (!config.tools()) return model.submit(organize?"dream_organize":"dream_analyze",
-        context(job.frozen),organize?organizeInput(job):materialInput(job));
+  private java.util.concurrent.Future<String> submitDream(Job job, boolean organize) throws SQLException, InterruptedException {
     var input=Json.obj("as_of",job.frozen.occurredAt(),"timezone",java.time.ZoneId.systemDefault().getId());
     var sources=input.putArray("batch_sources");
     for (var ref:job.liveRefs) {
       var meta=AlphaToolSources.metadata(ledger,ref);
-      if (meta==null) throw new SQLException("missing source provenance");
+      if (meta==null) {
+        fail(job,"MISSING_SOURCE","无法核验本批原文身份");
+        return null;
+      }
       sources.add(meta.put("text",job.materials.get(ref)));
     }
     if (organize) {
       input.set("notes",job.notes.path("notes"));
-      input.putArray("existing_pages");
+      var pages=input.putArray("existing_pages");
+      var base=new AlphaQuestionSnapshot(config,ledger,stream).baseline(job.frozen,
+          audience(job.frozen.scopeKey()).conversation());
+      if (base!=null) {
+        var reader=new AlphaQuestionMemory(memory,stream,context(job.frozen),job.frozen.occurredAt(),
+            0,config.recallProfile(),null);
+        reader.beginRequest();
+        var approved=Set.copyOf(job.liveRefs);
+        var topics=new AlphaQuestionTopics(base,reader,approved);
+        try {
+          for (var entry:topics.index()) {
+            var page=base.files().path(entry.path("name").asText()).path("page");
+            boolean valid=page.hasNonNull("facts");
+            for (var fact:page.path("facts"))
+              valid &= approved.containsAll(AlphaQuestionTopics.references(fact.path("refs")));
+            if (valid) pages.add(page);
+          }
+        } catch (AlphaQuestionMemory.Unavailable e) {
+          fail(job,"READ_FAILED","existing_pages");
+          return null;
+        }
+      }
     }
     var dream=new AlphaToolDream(job.liveRefs);
     return model.submit(()->dream.run(model,organize,input));
@@ -1039,9 +1061,9 @@ final class AlphaDreaming {
           "reason", reason, "generation_id", frozen.generationId(),
           "scope_key", frozen.scopeKey(), "detail", detail)));
       int count = failures.merge(frozen.scopeKey(), 1, Integer::sum);
-      long delayNanos = Math.min(Duration.ofMinutes(1).toNanos(),
-          1_000_000_000L << Math.min(count, 6));
-      retryAfterNanos.put(frozen.scopeKey(), System.nanoTime() + delayNanos);
+      // 同一受众连续失败两次后只再试一次，保留未消费的原始水位。
+      retryAfterNanos.put(frozen.scopeKey(), count >= 3 ? Long.MAX_VALUE :
+          System.nanoTime() + Duration.ofSeconds(count == 1 ? 30 : 120).toNanos());
       workerState.put(frozen.scopeKey(), "BACKOFF");
     }
     current = null;

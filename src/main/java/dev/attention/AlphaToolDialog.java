@@ -73,16 +73,18 @@ final class AlphaToolDialog implements AutoCloseable {
     var fn = call.path("function");
     String id = call.path("id").asText("");
     String name = fn.path("name").asText("");
+    if (calls.isArray() && calls.size()>1) return invalid(1);
     if (!choices.isArray() || choices.size()!=1 || !"tool_calls".equals(choice.path("finish_reason").asText())
         || !"assistant".equals(msg.path("role").asText()) || msg.hasNonNull("refusal")
         || !(content.isMissingNode() || content.isNull() || "".equals(content.textValue()))
         || !calls.isArray() || calls.size()!=1 || !"function".equals(call.path("type").textValue())
         || !call.path("id").isTextual() || id.isBlank() || !ids.add(id)
-        || !schemas.containsKey(name) || !fn.path("arguments").isTextual()) return invalid();
+        ) return invalid(0);
+    if (!schemas.containsKey(name) || !fn.path("arguments").isTextual()) return invalid(2);
     JsonNode args;
     try { args = AlphaMcpSession.parse(fn.get("arguments").textValue()); }
-    catch (IOException e) { return invalid(); }
-    if (!args.isObject()) return invalid();
+    catch (IOException e) { return invalid(2); }
+    if (!args.isObject()) return invalid(2);
     String field = violation(schemas.get(name),args,"");
     var result = field == null ? rpc("tools/call",Json.obj("name",name,"arguments",args))
         : error("INVALID_ARGUMENT",field,"参数不符合当前工具声明");
@@ -96,9 +98,13 @@ final class AlphaToolDialog implements AutoCloseable {
   }
 
   /** 无合法调用信封时用用户层诊断，不虚构工具回执。 */
-  private Result invalid() {
-    messages.add(Json.obj("role","user","content",Json.str(Json.obj("code","MODEL_OUTPUT_INVALID",
-        "field","/tool_calls","detail","只提交一个可见工具调用，不要正文，参数必须为 JSON 对象。"))));
+  private Result invalid(int reason) {
+    String detail = switch (reason) {
+      case 1 -> "上一轮输出违反调用规则：单轮只允许发起一个工具调用，禁止并行多调用或同时提交多个结束动作。请只保留当前最合适的一个工具调用重新提交。";
+      case 2 -> "上一轮工具调用无效（工具名不在本轮清单中或 arguments 不是完整合法的 JSON 对象）。请核对本轮允许的工具名及参数结构后重新发起单个合法调用。";
+      default -> "上一轮输出违反调用规则：必须且只能发起恰好一个工具调用，且 assistant.content 必须为空。请仅使用本轮工具列表中的一个工具重新作答，不要输出自由文本。";
+    };
+    messages.add(Json.obj("role","user","content",detail));
     return Result.INVALID;
   }
 

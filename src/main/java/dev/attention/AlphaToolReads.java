@@ -11,6 +11,8 @@ import dev.attention.AlphaQuestionMemory.Unavailable;
 
 /** 以受众、入站上界和业务时钟冻结检索范围。缓存只活到分支终止。 */
 final class AlphaToolReads {
+  private final AlphaForegroundStore store;
+  private final String eventId;
   private final AlphaQuestionMemory memory;
   private final AlphaQuestionTopics topics;
   private final AlphaQuestion.Input input;
@@ -27,6 +29,8 @@ final class AlphaToolReads {
   /** 只收集受众内早于本问的来源身份；所有正文仍须经 Memory 当前权限回读。 */
   AlphaToolReads(AlphaLedger ledger,AlphaForegroundStore store,AlphaForegroundStore.Task task,
       AlphaConfig config,String stream,AlphaMemory backend,long head,ObjectNode progress) throws SQLException {
+    this.store=store;
+    eventId=task.id();
     route=progress;
     memory=new AlphaQuestionMemory(backend,stream,(ObjectNode)task.request().get("context"),
         Instant.parse(task.request().get("occurred_at").asText()),head,config.recallProfile(),route.deepCopy());
@@ -66,6 +70,24 @@ final class AlphaToolReads {
     incomplete=plan.omitted() || input.undetermined();
   }
 
+  /** 近期对话与增量共享同一批已保留的条目，只展示当前仍能引用的原文。 */
+  JsonNode recent() throws InterruptedException,Unavailable {
+    var rows=Json.M.createArrayNode();
+    var refs=plan.reads().stream().map(AlphaQuestion.Change::ref).filter(metadata::containsKey).toList();
+    var items=memory.read(refs,AlphaQuestionMemory.Use.DELTA,false,0,2048);
+    for (var change:plan.reads()) {
+      var ref=change.ref();
+      if (!metadata.containsKey(ref)) { incomplete=true; continue; }
+      var item=items.get(ref);
+      if (!AlphaQuestion.direct(ref,item)) { incomplete=true; continue; }
+      var text=item.get("text").asText();
+      if (text.codePointCount(0,text.length())!=change.codepoints()) { incomplete=true; continue; }
+      memory.deltaBody(ref,text);
+      rows.add(source(ref,text));
+    }
+    return rows;
+  }
+
   /** 仅在双份核验通过后向模型公开目录。 */
   List<ObjectNode> directory() throws InterruptedException,Unavailable {
     var entries=topics.index();
@@ -78,11 +100,18 @@ final class AlphaToolReads {
   }
 
   /** 调用后回填实际物理读取次数，业务错误不能伪装成搜索未命中。 */
-  ObjectNode call(String tool,ObjectNode args) {
+  ObjectNode call(String tool,ObjectNode args) throws SQLException {
     try {
-      return tool.equals("read_topics")?read(args):search(args);
-    } catch (Unavailable e) {
-      return error("DEPENDENCY_UNAVAILABLE","","Memory 暂时不可用");
+      memory.beginRequest();
+      for (int attempt=0; ; attempt++) {
+        try { return tool.equals("read_topics")?read(args):search(args); }
+        catch (Unavailable e) {
+          memory.counts(route);
+          if (attempt>0 || !memory.canRetry() || tool.equals("search_memory") && route.path("recall_calls").asInt()>=5)
+            return error("DEPENDENCY_UNAVAILABLE","","Memory 暂时不可用");
+          Thread.sleep(1000);
+        }
+      }
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       return error("STALE_CONTEXT","","取数已取消");
@@ -103,14 +132,9 @@ final class AlphaToolReads {
     var results=data.putArray("parts");
     var deltas=data.putArray("deltas");
     for (var change:plan.reads()) {
-      var ref=change.ref();
-      if (!metadata.containsKey(ref)) { incomplete=true; continue; }
-      var item=memory.read(List.of(ref),AlphaQuestionMemory.Use.DELTA,false,0,change.codepoints()).get(ref);
-      if (!AlphaQuestion.direct(ref,item)) { incomplete=true; continue; }
-      var text=item.get("text").asText();
-      if (text.codePointCount(0,text.length())!=change.codepoints()) { incomplete=true; continue; }
-      memory.deltaBody(ref,text);
-      deltas.add(source(ref,text));
+      var row=bodies.get(change.ref());
+      if (row==null) incomplete=true;
+      else deltas.add(row);
     }
     for (var part:args.get("parts")) {
       var row=results.addObject().put("part_id",part.get("part_id").asText());
@@ -136,12 +160,14 @@ final class AlphaToolReads {
   }
 
   /** 按问题、缺口去重，在访问服务之前拒绝越界搜索。 */
-  private ObjectNode search(ObjectNode args) throws Unavailable,InterruptedException {
+  private ObjectNode search(ObjectNode args) throws Unavailable,InterruptedException,SQLException {
     String part=args.get("part_id").textValue();
     if (!parts.contains(part)) return error("INVALID_ARGUMENT","/part_id","请先读取包含本部分的专题");
     if (hits.containsKey(args)) return hits.get(args);
     if (route.path("recall_calls").asInt()>=5) return error("BUDGET_EXHAUSTED","","本问已用完五次补查");
     var refs=new LinkedHashSet<Ref>();
+    // 先落盘再发出物理请求，进程在网络等待期崩溃也不能回收额度。
+    store.saveRoute(eventId,route.deepCopy().put("recall_calls",route.path("recall_calls").asInt()+1));
     for (var hit:memory.recall(args.get("gap").asText())) {
       var ref=AlphaQuestionTopics.reference(hit.path("ref"));
       if (ref!=null && metadata.containsKey(ref) && AlphaQuestion.direct(ref,hit)) refs.add(ref);
