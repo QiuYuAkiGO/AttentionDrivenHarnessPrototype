@@ -370,8 +370,7 @@ final class AlphaDreaming {
           return;
         }
         job.phase = "organize";
-        job.future = model.submit("dream_organize", context(job.frozen),
-            organizeInput(job));
+        job.future = submitDream(job,true);
         return;
       }
       if (job.phase.equals("organize")) {
@@ -463,7 +462,26 @@ final class AlphaDreaming {
       return;
     }
     job.phase = "analyze";
-    job.future = model.submit("dream_analyze", context(frozen), materialInput(job));
+    job.future = submitDream(job,false);
+  }
+
+  /** 在唯一写线程准备可见材料，后台模型不访问数据库和发布指针。 */
+  private java.util.concurrent.Future<String> submitDream(Job job, boolean organize) throws SQLException {
+    if (!config.tools()) return model.submit(organize?"dream_organize":"dream_analyze",
+        context(job.frozen),organize?organizeInput(job):materialInput(job));
+    var input=Json.obj("as_of",job.frozen.occurredAt(),"timezone",java.time.ZoneId.systemDefault().getId());
+    var sources=input.putArray("batch_sources");
+    for (var ref:job.liveRefs) {
+      var meta=AlphaToolSources.metadata(ledger,ref);
+      if (meta==null) throw new SQLException("missing source provenance");
+      sources.add(meta.put("text",job.materials.get(ref)));
+    }
+    if (organize) {
+      input.set("notes",job.notes.path("notes"));
+      input.putArray("existing_pages");
+    }
+    var dream=new AlphaToolDream(job.liveRefs);
+    return model.submit(()->dream.run(model,organize,input));
   }
 
   /** 解析分析笔记并进入整理阶段；无效笔记不得自证为来源。 */
