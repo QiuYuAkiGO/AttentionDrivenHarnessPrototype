@@ -6,8 +6,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static dev.attention.alpha.AlphaMcpMockCloudServer.httpErrorResponse;
 import static dev.attention.alpha.AlphaMcpMockCloudServer.toolCallResponse;
@@ -244,6 +247,99 @@ class AlphaMcp10DependencyAndDreamBackoffTest {
 
                 run4.closeStdin();
                 assertEquals(0, run4.waitForExit(TIMEOUT));
+            }
+        }
+    }
+
+    /**
+     * 正例（无新入站到点预约抢占后台整理）：已登记的预约在无任何新入站消息的情况下到达唤醒时刻，
+     * 即使此时后台 Dreaming 正在执行较慢的 {@code background_dream_analyze}，
+     * 宿主也必须主动抢占后台、让出推理槽并在到点后唤醒预约完成 {@code reply_current}，
+     * 且被抢占的旧后台回包不得继续推进到 {@code background_dream_organize} 抢槽。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void dueScheduledReminderPreemptsInFlightDreamingWithoutNewInbound(@TempDir Path tempDir) throws Exception {
+        try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
+             AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
+            CountDownLatch dreamAnalyzeEntered = new CountDownLatch(1);
+            CountDownLatch reminderQueued = new CountDownLatch(1);
+
+            // 首条预约消息：4 秒后唤醒；其余 32 条常规事实消息全部静默。
+            cloud.enqueueForeground(toolCallResponse(cloud.nextCallId(), "defer_current", Map.of(
+                    "request", Map.of("start", 0, "end", 8),
+                    "after_seconds", 4,
+                    "lead_seconds", 0)));
+            cloud.setBranchFallback("foreground", req -> {
+                // 当唤醒进入 foreground_directed（工具集不含 finish_without_reply）时发送提醒正文。
+                if (!req.toolNames().contains("finish_without_reply")) {
+                    return toolCallResponse(cloud.nextCallId(), "reply_current", Map.of("text", "到点抢占提醒已送达。"));
+                }
+                return toolCallResponse(cloud.nextCallId(), "finish_without_reply", Map.of());
+            });
+            cloud.setBranchFallback("background_analysis", req ->
+                    toolCallResponse(cloud.nextCallId(), "submit_analysis", Map.of(
+                            "kind", "FACT", "fact_spans", List.of())));
+            // 模拟后台分析耗时阻塞至预约完成，验证到点预约无需等待后台自然结束即可抢占并唤醒。
+            cloud.enqueueForBranch("background_dream_analyze", req -> {
+                dreamAnalyzeEntered.countDown();
+                try {
+                    reminderQueued.await(15, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                try {
+                    JsonNode firstRef = AlphaProcessHarness.MAPPER.readTree(req.firstUserContent())
+                            .path("batch_sources").get(0).path("ref");
+                    return toolCallResponse(cloud.nextCallId(), "submit_notes", Map.of(
+                            "notes", List.of(Map.of("text", "迟到的旧分析笔记",
+                                    "refs", List.of(Map.of(
+                                            "record_id", firstRef.path("record_id").asText(),
+                                            "revision", firstRef.path("revision").asLong()))))));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+
+            Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
+                    mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString()));
+
+            try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
+
+                String nowIso = Instant.now().toString();
+                String deferEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        groupReceiveNode("m-m10-defer", "4秒后提醒我开会", nowIso, nowIso)),
+                        TIMEOUT).path("event_id").asText();
+                pollProgress(harness, deferEv,
+                        n -> "SCHEDULED".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
+
+                // 立即灌入 32 条事实触发后台 Dreaming 进入阻塞分析。
+                for (int i = 1; i <= 32; i++) {
+                    String ev = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                            groupReceiveNode("m-m10-pre-" + i, "抢占背景事实#" + i, nowIso, nowIso)),
+                            TIMEOUT).path("event_id").asText();
+                    pollProgress(harness, ev,
+                            n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
+                }
+                assertTrue(dreamAnalyzeEntered.await(15, TimeUnit.SECONDS), "应已进入后台 Dreaming 分析阶段");
+
+                // 此后不发任何新入站消息，仅轮询原预约进度，验证到点自动抢占后台并完成回复入队。
+                JsonNode queued = pollProgress(harness, deferEv,
+                        n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()),
+                        Duration.ofSeconds(15));
+                assertEquals("QUEUED", queued.path("interaction").path("outcome").asText(),
+                        "无新入站时到点预约必须主动抢占在途后台整理并完成唤醒回复");
+                reminderQueued.countDown();
+
+                JsonNode next = harness.sendAndReadJson(nextSendJson(), TIMEOUT);
+                assertEquals("到点抢占提醒已送达。", next.path("content").asText());
+
+                harness.closeStdin();
+                assertEquals(0, harness.waitForExit(TIMEOUT));
             }
         }
     }
