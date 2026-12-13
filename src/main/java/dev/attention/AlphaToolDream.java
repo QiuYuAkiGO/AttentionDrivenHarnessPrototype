@@ -7,6 +7,12 @@ import static dev.attention.AlphaToolDialog.*;
 
 /** 在原有后台单槽内生成候选；只有宿主能回读、提交并切换专题代。 */
 final class AlphaToolDream {
+  /** 明确拒绝要求修复端点，后台调度不得自动建代重试。 */
+  static final class Rejected extends RuntimeException {
+    /** 只保留状态码，不将供应商原始报错写入账本。 */
+    Rejected(int status) { super("HTTP " + status); }
+  }
+
   private final Set<AlphaEvidence.Ref> refs;
   private ObjectNode accepted;
 
@@ -25,7 +31,9 @@ final class AlphaToolDream {
         if (left<=0) break;
         var reply=model.toolRequest(dialog.request(),Math.min(left,60000));
         if (reply.status()!=200) {
-          if ((reply.status()>=500 || reply.status()==408 || reply.status()==429) && retries++==0) {
+          if (reply.status()<500 && reply.status()!=408 && reply.status()!=429)
+            throw new Rejected(reply.status());
+          if (retries++==0) {
             Thread.sleep(1000);
             continue;
           }

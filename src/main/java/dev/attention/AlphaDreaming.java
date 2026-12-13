@@ -390,7 +390,8 @@ final class AlphaDreaming {
       try {
         raw = job.future.get();
       } catch (java.util.concurrent.ExecutionException | java.util.concurrent.CancellationException e) {
-        if (!job.stale) fail(job, "MODEL_FAILURE", e.toString());
+        if (!job.stale) fail(job, e.getCause() instanceof AlphaToolDream.Rejected
+            ? "MODEL_REJECTED" : "MODEL_FAILURE", e.toString());
         else current = null;
         return;
       }
@@ -1094,7 +1095,8 @@ final class AlphaDreaming {
       String scope = frozen.scopeKey();
       int count = Math.min(3, failures.getOrDefault(scope, 0) + 1);
       long now = System.currentTimeMillis();
-      Long deadline = count == 3 ? null : now + (count == 1 ? 30_000L : 120_000L);
+      Long deadline = count == 3 ? null : "MODEL_REJECTED".equals(reason)
+          ? Long.MAX_VALUE : now + (count == 1 ? 30_000L : 120_000L);
       // 失败代、拒绝原因和下一次资格一起落盘，避免崩溃后丢掉退避或重复扣次。
       ledger.transaction(() -> {
         ledger.update("UPDATE wiki_generation SET state='ABANDONED', detail=? WHERE generation_id=?",
@@ -1122,10 +1124,12 @@ final class AlphaDreaming {
    */
   private void restoreRetry(String scope, int count, Long deadline) {
     failures.put(scope, count);
-    long remaining = deadline == null ? 0 : Math.max(0, deadline - System.currentTimeMillis());
-    retryAfterNanos.put(scope, deadline == null ? Long.MAX_VALUE :
+    // 兼容旧库对第三次失败才允许空值的约束，明确拒绝用最大值表示无下一次尝试。
+    boolean stopped = deadline == null || deadline == Long.MAX_VALUE;
+    long remaining = stopped ? 0 : Math.max(0, deadline - System.currentTimeMillis());
+    retryAfterNanos.put(scope, stopped ? Long.MAX_VALUE :
         System.nanoTime() + Duration.ofMillis(remaining).toNanos());
-    workerState.put(scope, deadline == null || remaining > 0 ? "BACKOFF" : "WAITING");
+    workerState.put(scope, remaining > 0 ? "BACKOFF" : "WAITING");
   }
 
   /** 计算批次可引用的最新来源：同记录后到的修订或撤权覆盖先前来源。 */
@@ -1470,7 +1474,7 @@ final class AlphaDreaming {
       }
       Long retry = retryAfterNanos.get(scope);
       if (retry != null && now < retry) {
-        workerState.put(scope, "BACKOFF");
+        workerState.put(scope, retry == Long.MAX_VALUE ? "WAITING" : "BACKOFF");
         continue;
       }
       workerState.put(scope, pendingChanges(scope).isEmpty() ? "IDLE" : "WAITING");
