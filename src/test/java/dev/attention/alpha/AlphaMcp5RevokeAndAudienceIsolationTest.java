@@ -162,7 +162,8 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
                 pollProgress(harness, qEv,
                         n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
                 JsonNode next = harness.sendAndReadJson(nextSendJson(), TIMEOUT);
-                assertEquals(ALLOWED_GROUP_ID, next.path("chat_id").asText(), "发送目标必须由宿主锁定为当前受信会话");
+                assertEquals(groupConversationId(ALLOWED_GROUP_ID), next.path("conversation_id").asText(),
+                        "发送目标必须由宿主锁定为当前受信规范会话");
                 assertEquals("仅在当前群正常回复。", next.path("content").asText());
 
                 harness.closeStdin();
