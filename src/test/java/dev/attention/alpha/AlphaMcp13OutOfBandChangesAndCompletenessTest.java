@@ -442,4 +442,98 @@ class AlphaMcp13OutOfBandChangesAndCompletenessTest {
             }
         }
     }
+
+    /**
+     * 反例（跨进程自消息 RETRACT）：其他进程直接经 {@code /v2/changes} 撤回
+     * ① 前台推理在途中的消息本身、以及 ② 尚在排队等待的消息本身时，
+     * 两条已撤回消息均不得提交外发回复，且后续前台与后台 {@code background_analysis}
+     * 均绝不得再使用已撤回的旧正文。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void outOfBandSelfRetractStopsInFlightQueuedAndBackgroundAnalysis(@TempDir Path tempDir) throws Exception {
+        try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
+             AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
+            String activeSecret = "OOB_RETRACT_ACTIVE_MSG_M13";
+            String queuedSecret = "OOB_RETRACT_QUEUED_MSG_M13";
+            CountDownLatch activeEntered = new CountDownLatch(1);
+            CountDownLatch releaseActive = new CountDownLatch(1);
+
+            // 仅编排消息 A 的在途旧分支；排队中的消息 B 撤回后绝不应触发前台调用。
+            cloud.enqueueForeground(req -> {
+                activeEntered.countDown();
+                try {
+                    releaseActive.await(15, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return toolCallResponse(cloud.nextCallId(), "reply_current",
+                        Map.of("text", "跨进程撤回后绝不得提交的迟到回复"));
+            });
+            // 第三条普通对照消息用于确认实例在两条撤回后仍可正常前进并触发后台循环。
+            cloud.enqueueForeground(toolCallResponse(
+                    cloud.nextCallId(), "reply_current", Map.of("text", "后续正常消息回复。")));
+
+            Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
+                    mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString()));
+
+            try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
+
+                // 1) 投递消息 A 并等其进入前台推理阻塞。
+                JsonNode recvA = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        groupReceiveNode("m-m13-oobr-a", activeSecret,
+                                "2026-12-13T17:40:00Z", "2026-12-13T17:40:01Z")),
+                        TIMEOUT);
+                assertTrue(activeEntered.await(10, TimeUnit.SECONDS), "消息 A 应先进入前台推理");
+
+                // 2) 在消息 A 占槽期间投递消息 B，使其处于排队状态。
+                JsonNode recvB = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        groupReceiveNode("m-m13-oobr-b", queuedSecret,
+                                "2026-12-13T17:40:02Z", "2026-12-13T17:40:03Z")),
+                        TIMEOUT);
+
+                // 3) 模拟其他进程直接撤回消息 A（在途）与消息 B（排队中），并等变更页实际送达 Alpha。
+                mem.retractRecordOutOfBand(recvA.path("record_id").asText());
+                long seqB = mem.retractRecordOutOfBand(recvB.path("record_id").asText());
+                assertTrue(mem.awaitChangesDelivered(seqB, Duration.ofSeconds(10)),
+                        "Alpha 必须从 /v2/changes 实际拉取到覆盖两条跨进程撤回的变更页");
+                releaseActive.countDown();
+
+                // 4) 投递正常消息 C 并等其入队且完成后台归纳，以此给足后台调度运行窗口。
+                JsonNode recvC = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        groupReceiveNode("m-m13-oobr-c", "正常消息C",
+                                "2026-12-13T17:40:10Z", "2026-12-13T17:40:11Z")),
+                        TIMEOUT);
+                String evC = recvC.path("event_id").asText();
+                pollProgress(harness, evC,
+                        n -> "QUEUED".equals(n.path("interaction").path("outcome").asText())
+                                && "RECORDED".equals(n.path("interaction").path("analysis").asText()),
+                        Duration.ofSeconds(15));
+
+                // 核对仅消息 C 产生了外发动作，A/B 均无外发。
+                JsonNode send = harness.sendAndReadJson(nextSendJson(), TIMEOUT);
+                assertEquals("后续正常消息回复。", send.path("content").asText());
+                assertEquals("empty", harness.sendAndReadJson(nextSendJson(), TIMEOUT).path("type").asText());
+
+                // 主线程强断言：排队中的消息 B 未进入前台，且 A/B 的旧正文均未进入任何后台归纳请求。
+                for (AlphaMcpMockCloudServer.CapturedRequest fg : cloud.requestsForBranch("foreground")) {
+                    assertFalse(fg.rawBody().contains(queuedSecret),
+                            "排队中被跨进程撤回的消息 B 绝不得进入前台模型推理");
+                }
+                for (AlphaMcpMockCloudServer.CapturedRequest ana : cloud.requestsForBranch("background_analysis")) {
+                    assertFalse(ana.rawBody().contains(activeSecret),
+                            "在途中被跨进程撤回的消息 A 旧正文绝不得进入后台归纳");
+                    assertFalse(ana.rawBody().contains(queuedSecret),
+                            "排队中被跨进程撤回的消息 B 旧正文绝不得进入后台归纳");
+                }
+
+                harness.closeStdin();
+                assertEquals(0, harness.waitForExit(TIMEOUT));
+            }
+        }
+    }
 }
