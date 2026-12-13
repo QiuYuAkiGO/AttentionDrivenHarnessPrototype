@@ -1,0 +1,848 @@
+{
+  "read_topics": {
+    "name": "read_topics",
+    "description": "读取当前受众可见的专题事实、对应原文及最新增量原话。一次声明完整子问题与选页计划（1–8 个子问题，整问最多 5 个不同专题名；目录无匹配页时可传空数组以获取增量）。成功后计划冻结，不可追加。",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "parts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "part_id",
+              "question",
+              "pages"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "part_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$"
+              },
+              "question": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32768,
+                "pattern": "\\S"
+              },
+              "pages": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                },
+                "maxItems": 5,
+                "uniqueItems": true
+              }
+            }
+          },
+          "minItems": 1,
+          "maxItems": 8
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "state",
+        "generation_id",
+        "parts",
+        "deltas",
+        "incomplete"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "MATERIAL"
+        },
+        "generation_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "part_id",
+              "topics",
+              "sources"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "part_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,31}$"
+              },
+              "topics": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "facts"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                    },
+                    "facts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "text",
+                          "refs"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "text": {
+                            "allOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "pattern": "\\S"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^[^\\r\\n]+$"
+                              }
+                            ]
+                          },
+                          "refs": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "record_id",
+                                "revision"
+                              ],
+                              "additionalProperties": false,
+                              "properties": {
+                                "record_id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{64}$"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9007199254740991
+                                }
+                              }
+                            },
+                            "minItems": 1,
+                            "maxItems": 128,
+                            "uniqueItems": true
+                          }
+                        }
+                      },
+                      "minItems": 1
+                    }
+                  }
+                },
+                "maxItems": 5
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "ref",
+                    "text",
+                    "occurred_at",
+                    "speaker",
+                    "kind"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "ref": {
+                      "type": "object",
+                      "required": [
+                        "record_id",
+                        "revision"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "record_id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      }
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "occurred_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$"
+                    },
+                    "speaker": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "kind": {
+                      "enum": [
+                        "FACT",
+                        "MIXED",
+                        "QUESTION",
+                        "TASK",
+                        "PENDING"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "deltas": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ref",
+              "text",
+              "occurred_at",
+              "speaker",
+              "kind"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ref": {
+                "type": "object",
+                "required": [
+                  "record_id",
+                  "revision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "record_id": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                }
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "occurred_at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$"
+              },
+              "speaker": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "enum": [
+                  "FACT",
+                  "MIXED",
+                  "QUESTION",
+                  "TASK",
+                  "PENDING"
+                ]
+              }
+            }
+          },
+          "maxItems": 8
+        },
+        "incomplete": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "search_memory": {
+    "name": "search_memory",
+    "description": "仅在已调用 `read_topics` 且某个子问题仍存在具体历史信息缺口时，按 `part_id` 与具体缺口词 `gap`（1–256 字）补查可见原文。每问最多 5 次物理调用，不要对已覆盖的内容重复检索。",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "part_id",
+        "gap"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "part_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "gap": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "state",
+        "part_id",
+        "sources",
+        "remaining_calls"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "SEARCHED"
+        },
+        "part_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ref",
+              "text",
+              "occurred_at",
+              "speaker",
+              "kind"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ref": {
+                "type": "object",
+                "required": [
+                  "record_id",
+                  "revision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "record_id": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                }
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "occurred_at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$"
+              },
+              "speaker": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "enum": [
+                  "FACT",
+                  "MIXED",
+                  "QUESTION",
+                  "TASK",
+                  "PENDING"
+                ]
+              }
+            }
+          },
+          "maxItems": 5
+        },
+        "remaining_calls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        }
+      }
+    }
+  },
+  "reply_current": {
+    "name": "reply_current",
+    "description": "向当前会话提交一条给用户看的完整自然语言回复。`text` 会原样发送给用户，不要包裹 JSON、标题标签、内部字段或调试说明。调用成功即结束本步骤。",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768,
+          "pattern": "\\S"
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "QUEUED"
+        }
+      }
+    }
+  },
+  "finish_without_reply": {
+    "name": "finish_without_reply",
+    "description": "明确结束当前普通对话且不向用户发送任何消息。仅用于确实无需回应的发言（如纯状态告知且明确不用回、与你无关的闲聊）；不要用它回避问题或掩盖信息不足。",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "NO_REPLY"
+        }
+      }
+    }
+  },
+  "attach_nudge": {
+    "name": "attach_nudge",
+    "description": "当当前消息纯属催办现场列出的某个同会话在办任务且无需立即回复正文时，登记一次催办关联并结束本步骤。`target` 必须精确取自宿主提供的显式关联目标。",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "target"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "type": "string",
+          "pattern": "^msg:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "ATTACHED"
+        }
+      }
+    }
+  },
+  "defer_current": {
+    "name": "defer_current",
+    "description": "当当前普通消息明确要求在未来某时刻提醒或延后处理时，为本事件登记一次预约唤醒并暂停当前处理。须提供原文中要求提醒的 Unicode 码点区间 `request`、提前秒数 `lead_seconds`（无提前填 0），以及 `at` 或 `after_seconds` 二选一。",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "request",
+        "lead_seconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "request": {
+          "type": "object",
+          "required": [
+            "start",
+            "end"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32767
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32768
+            }
+          }
+        },
+        "lead_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$"
+        },
+        "after_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "at"
+          ]
+        },
+        {
+          "required": [
+            "after_seconds"
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "state",
+        "wake_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "SCHEDULED"
+        },
+        "wake_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$"
+        }
+      }
+    }
+  },
+  "append_current": {
+    "name": "append_current",
+    "description": "提交分步清单中当前首个未提交项。只需传入宿主给出的当前零基序号 `index`，宿主会直接发送受信清单原文字串。",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "index"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483646
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "state",
+        "index"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "QUEUED"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483646
+        }
+      }
+    }
+  },
+  "submit_analysis": {
+    "name": "submit_analysis",
+    "description": "提交单条用户原话的语义归类（`FACT` / `QUESTION` / `TASK` / `MIXED`）。仅 `MIXED` 传入有序、互不重叠的 `fact_spans`（原文零基半开 Unicode 码点区间），其余三类传空数组。",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "kind",
+        "fact_spans"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "FACT",
+            "QUESTION",
+            "TASK",
+            "MIXED"
+          ]
+        },
+        "fact_spans": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "start",
+              "end"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 32767
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32768
+              }
+            }
+          }
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "RECORDED"
+        }
+      }
+    }
+  },
+  "submit_notes": {
+    "name": "submit_notes",
+    "description": "提交本批次授权原文的整理笔记数组 `notes`（无值得保留的事实可传空数组）。每条笔记须忠实保留说话人、时间与确定程度，并附本批精确去重的原文 `refs`。",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "notes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "text",
+              "refs"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "refs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "record_id",
+                    "revision"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "record_id": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  }
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "RECORDED"
+        }
+      }
+    }
+  },
+  "submit_pages": {
+    "name": "submit_pages",
+    "description": "提交整理后的专题页面数组 `pages` 供宿主验收与发布。每页须有唯一 `name`、单行 `title`/`description`、至少一条带精确去重 `refs` 的单行 `facts`，以及只指向本批其他页的 `links`；无可发布事实时才传空数组。",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "pages"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "title",
+              "description",
+              "facts",
+              "links"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,63}$"
+              },
+              "title": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[^\\r\\n]+$"
+                  }
+                ]
+              },
+              "description": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[^\\r\\n]+$"
+                  }
+                ]
+              },
+              "facts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "text",
+                    "refs"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "text": {
+                      "allOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "\\S"
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^[^\\r\\n]+$"
+                        }
+                      ]
+                    },
+                    "refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "record_id",
+                          "revision"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "record_id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                          },
+                          "revision": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          }
+                        }
+                      },
+                      "minItems": 1,
+                      "maxItems": 128,
+                      "uniqueItems": true
+                    }
+                  }
+                },
+                "minItems": 1
+              },
+              "links": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                },
+                "uniqueItems": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "DRAFTED"
+        }
+      }
+    }
+  }
+}
