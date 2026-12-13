@@ -40,17 +40,25 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
             String privateSecret = "PRIVATE_SECRET_ALPHA_M5_ONLY";
             String groupConv = "group:onebot:" + ACCOUNT_ID + ":" + ALLOWED_GROUP_ID;
 
-            // 私聊入站默认静默。
+            // 私聊入站默认静默，且先将私聊原文归纳为 FACT，确保目标群在授权后可从正常增量/取数读到。
+            cloud.setBranchFallback("background_analysis", req ->
+                    toolCallResponse(cloud.nextCallId(), "submit_analysis", Map.of(
+                            "kind", "FACT", "fact_spans", List.of())));
             cloud.enqueueForeground(toolCallResponse(cloud.nextCallId(), "finish_without_reply", Map.of()));
 
             CountDownLatch readStarted = new CountDownLatch(1);
             CountDownLatch revokeDone = new CountDownLatch(1);
             String firstReadId = cloud.nextCallId();
 
-            // 群聊首次分支：先 read_topics，再在提交 reply_current 前被测试阻塞等待 revoke 生效。
+            // 群聊首次分支：先 read_topics，再强断言工具回包真实包含授权私聊原文，并在提交前等待 revoke 生效。
             cloud.enqueueForeground(toolCallResponse(firstReadId, "read_topics", Map.of(
                     "parts", List.of(Map.of("part_id", "sec", "question", "私聊说过什么？", "pages", List.of())))));
             cloud.enqueueForeground(req -> {
+                JsonNode last = req.lastMessage();
+                assertEquals("tool", last.path("role").asText());
+                assertEquals(firstReadId, last.path("tool_call_id").asText());
+                assertTrue(last.path("content").asText().contains(privateSecret),
+                        "撤权前目标群 read_topics 返回材料中必须真实包含已授权的私聊原文");
                 readStarted.countDown();
                 try {
                     revokeDone.await(10, TimeUnit.SECONDS);
@@ -61,9 +69,19 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
                 return toolCallResponse(cloud.nextCallId(), "reply_current",
                         Map.of("text", "旧分支泄漏：" + privateSecret));
             });
-            // 撤权后重排的新分支：直接回复无可见记录。
+            // 撤权后重排的新分支：再次 read_topics，强断言模型输入与工具结果均不再包含已撤权私聊原文。
+            String postRevokeReadId = cloud.nextCallId();
             cloud.enqueueForeground(req -> {
-                assertFalse(req.rawBody().contains(privateSecret), "撤权后新分支上下文绝不得再含已撤权私聊正文");
+                assertFalse(req.rawBody().contains(privateSecret), "撤权后新分支初始上下文绝不得再含已撤权私聊正文");
+                return toolCallResponse(postRevokeReadId, "read_topics", Map.of(
+                        "parts", List.of(Map.of("part_id", "sec", "question", "私聊说过什么？", "pages", List.of()))));
+            });
+            cloud.enqueueForeground(req -> {
+                JsonNode last = req.lastMessage();
+                assertEquals("tool", last.path("role").asText());
+                assertEquals(postRevokeReadId, last.path("tool_call_id").asText());
+                assertFalse(last.path("content").asText().contains(privateSecret),
+                        "撤权后新分支 read_topics 返回材料中绝不得再出现已撤权私聊原文");
                 return toolCallResponse(cloud.nextCallId(), "reply_current",
                         Map.of("text", "当前群内暂无可见的该条私聊记录。"));
             });
@@ -75,7 +93,7 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
 
-                // 1) 写入私聊原文并直接从 DURABLE 入站回包获取 record_id 与 revision。
+                // 1) 写入私聊原文并直接从 DURABLE 入站回包获取 record_id 与 revision，等待私聊归类为 FACT。
                 JsonNode privRecv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         receiveNode("private", ALLOWED_PRIVATE_PEER_ID, ALLOWED_PRIVATE_PEER_ID, "m-m5-priv",
                                 "2026-12-13T11:00:00Z", "2026-12-13T11:00:01Z", privateSecret, null)),
@@ -86,7 +104,9 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
                 long revision = privRecv.path("revision").asLong();
                 assertFalse(recordId.isBlank());
                 pollProgress(harness, privEv,
-                        n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
+                        n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText())
+                                && "RECORDED".equals(n.path("interaction").path("analysis").asText()),
+                        Duration.ofSeconds(15));
 
                 // 2) 原作者授权给目标群 CITE，核对正式 grant 回包 type=result / op=grant。
                 JsonNode grantResp = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
@@ -162,9 +182,158 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
                 pollProgress(harness, qEv,
                         n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
                 JsonNode next = harness.sendAndReadJson(nextSendJson(), TIMEOUT);
-                assertEquals(groupConversationId(ALLOWED_GROUP_ID), next.path("conversation_id").asText(),
+                assertEquals(groupConversationId(ALLOWED_GROUP_ID),
+                        next.path("conversation_id").asText(),
                         "发送目标必须由宿主锁定为当前受信规范会话");
                 assertEquals("仅在当前群正常回复。", next.path("content").asText());
+
+                harness.closeStdin();
+                assertEquals(0, harness.waitForExit(TIMEOUT));
+            }
+        }
+    }
+
+    /**
+     * 正例（撤权触发后台专题更新）：私聊原文经 {@code grant(CITE)} 授权并随 32 条事实发布进目标群第一代专题后，
+     * 原作者在运行中发送 {@code revoke}；后台整理必须登记该撤权变更并重新发布新一代专题（{@code generation_id} 变更），
+     * 新一代专题整理输入与目标群后续 {@code read_topics} 均不再包含已撤权私聊原文。
+     *
+     * @param tempDir JUnit 临时工作目录
+     * @throws Exception 进程或网络异常
+     */
+    @Test
+    void revokeRegistersAudienceChangeAndTriggersRepublishWithoutRevokedSecret(@TempDir Path tempDir)
+            throws Exception {
+        try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
+             AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
+            String privateSecret = "PRIVATE_WIKI_SECRET_M5_REVOKE";
+            String groupConv = groupConversationId(ALLOWED_GROUP_ID);
+
+            cloud.setBranchFallback("foreground", req ->
+                    toolCallResponse(cloud.nextCallId(), "finish_without_reply", Map.of()));
+            cloud.setBranchFallback("background_analysis", req ->
+                    toolCallResponse(cloud.nextCallId(), "submit_analysis", Map.of(
+                            "kind", "FACT", "fact_spans", List.of())));
+            cloud.setBranchFallback("background_dream_analyze", req -> {
+                try {
+                    JsonNode root = AlphaProcessHarness.MAPPER.readTree(req.firstUserContent());
+                    JsonNode firstRef = root.path("batch_sources").get(0).path("ref");
+                    Map<String, Object> refMap = Map.of(
+                            "record_id", firstRef.path("record_id").asText(),
+                            "revision", firstRef.path("revision").asLong());
+                    return toolCallResponse(cloud.nextCallId(), "submit_notes", Map.of(
+                            "notes", List.of(Map.of("text", "专题整理笔记", "refs", List.of(refMap)))));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            cloud.setBranchFallback("background_dream_organize", req -> {
+                try {
+                    JsonNode root = AlphaProcessHarness.MAPPER.readTree(req.firstUserContent());
+                    JsonNode sources = root.path("batch_sources");
+                    JsonNode chosenRef = sources.get(0).path("ref");
+                    String factText = "群内常规事实。";
+                    // 若本次整理输入包含已授权私聊，则将其写入专题页，便于随后验证撤权后彻底移除。
+                    for (JsonNode src : sources) {
+                        if (src.path("text").asText().contains(privateSecret)) {
+                            chosenRef = src.path("ref");
+                            factText = "共享事实：" + privateSecret;
+                            break;
+                        }
+                    }
+                    Map<String, Object> refMap = Map.of(
+                            "record_id", chosenRef.path("record_id").asText(),
+                            "revision", chosenRef.path("revision").asLong());
+                    return toolCallResponse(cloud.nextCallId(), "submit_pages", Map.of(
+                            "pages", List.of(Map.of(
+                                    "name", "shared-info",
+                                    "title", "共享信息",
+                                    "description", "群内与授权共享事实",
+                                    "facts", List.of(Map.of("text", factText, "refs", List.of(refMap))),
+                                    "links", List.of()))));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+
+            Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
+                    mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString()));
+
+            try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
+                assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
+
+                // 1) 写入私聊并授权给目标群 CITE。
+                JsonNode privRecv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        receiveNode("private", ALLOWED_PRIVATE_PEER_ID, ALLOWED_PRIVATE_PEER_ID, "m-m5-wiki-priv",
+                                "2026-12-13T11:20:00Z", "2026-12-13T11:20:01Z", privateSecret, null)),
+                        TIMEOUT);
+                assertEquals("DURABLE", privRecv.path("state").asText());
+                String recordId = privRecv.path("record_id").asText();
+                long revision = privRecv.path("revision").asLong();
+                pollProgress(harness, privRecv.path("event_id").asText(),
+                        n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText())
+                                && "RECORDED".equals(n.path("interaction").path("analysis").asText()),
+                        Duration.ofSeconds(15));
+
+                JsonNode grantResp = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        grantNode("m-m5-wiki-grant", recordId, revision, groupConv, "CITE", "允许入专题",
+                                "2026-12-13T11:20:05Z")),
+                        TIMEOUT);
+                assertEquals("result", grantResp.path("type").asText());
+                String grantId = grantResp.path("grant_id").asText();
+
+                // 2) 补齐 31 条群事实触发第一代专题发布（含授权私聊共 32 条）。
+                for (int i = 1; i <= 31; i++) {
+                    String ev = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                            groupReceiveNode("m-m5-wf-" + i, "群常规事实#" + i,
+                                    String.format("2026-12-13T11:21:%02dZ", i),
+                                    String.format("2026-12-13T11:21:%02dZ", i))),
+                            TIMEOUT).path("event_id").asText();
+                    pollProgress(harness, ev,
+                            n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
+                }
+                JsonNode gen1 = Stage3ATestSupport.pollWikiStatus(harness, "group", ALLOWED_GROUP_ID,
+                        n -> "PUBLISHED".equals(n.path("state").asText()), Duration.ofSeconds(25));
+                assertEquals("PUBLISHED", gen1.path("state").asText());
+                String firstGenId = gen1.path("generation_id").asText();
+                assertFalse(firstGenId.isBlank());
+
+                // 3) 运行中发送 revoke，并核对后台登记撤权变更后可触发重整理或待整理计数递增。
+                JsonNode revResp = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        revokeNode("m-m5-wiki-revoke", grantId, "撤回专题共享")),
+                        TIMEOUT);
+                assertEquals("result", revResp.path("type").asText());
+                assertEquals("DURABLE", revResp.path("state").asText());
+
+                // 撤权登记后，wiki_status 的待整理变更数必须大于 0 或直接推进到新一代 generation_id。
+                JsonNode afterRevoke = Stage3ATestSupport.pollWikiStatus(harness, "group", ALLOWED_GROUP_ID,
+                        n -> n.path("pending_facts").asInt(0) > 0
+                                || n.path("pending_changes").asInt(0) > 0
+                                || (!n.path("generation_id").asText().isBlank()
+                                && !firstGenId.equals(n.path("generation_id").asText())),
+                        Duration.ofSeconds(15));
+                boolean observedRevokeRegistered = afterRevoke.path("pending_facts").asInt(0) > 0
+                        || afterRevoke.path("pending_changes").asInt(0) > 0
+                        || !firstGenId.equals(afterRevoke.path("generation_id").asText());
+                assertTrue(observedRevokeRegistered,
+                        "运行中撤权必须被目标群后台整理登记为待处理变更或触发新代发布，实际 wiki_status=" + afterRevoke);
+
+                // 4) 目标群再次提问调用 read_topics，核对模型输入绝不再包含已撤权私聊原文。
+                String qReadId = cloud.nextCallId();
+                cloud.enqueueForeground(toolCallResponse(qReadId, "read_topics", Map.of(
+                        "parts", List.of(Map.of("part_id", "chk", "question", "查共享信息", "pages", List.of("shared-info"))))));
+                cloud.enqueueForeground(req -> {
+                    assertFalse(req.rawBody().contains(privateSecret),
+                            "撤权后目标群 read_topics 的专题事实与原文中绝不得再出现已撤权私聊原文");
+                    return toolCallResponse(cloud.nextCallId(), "reply_current", Map.of("text", "已撤权信息不可见。"));
+                });
+                String qEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                        groupReceiveNode("m-m5-wiki-q", "查一下刚才共享的信息",
+                                "2026-12-13T11:25:00Z", "2026-12-13T11:25:01Z")),
+                        TIMEOUT).path("event_id").asText();
+                pollProgress(harness, qEv,
+                        n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
 
                 harness.closeStdin();
                 assertEquals(0, harness.waitForExit(TIMEOUT));
