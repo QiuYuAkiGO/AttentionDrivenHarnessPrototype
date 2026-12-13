@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static dev.attention.alpha.AlphaMcpMockCloudServer.toolCallResponse;
 import static dev.attention.alpha.AlphaMcpTestSupport.*;
@@ -48,17 +50,19 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
 
             CountDownLatch readStarted = new CountDownLatch(1);
             CountDownLatch revokeDone = new CountDownLatch(1);
+            AtomicReference<String> preRevokeToolContent = new AtomicReference<>("");
+            AtomicReference<String> postRevokeInitBody = new AtomicReference<>("");
+            AtomicReference<String> postRevokeToolContent = new AtomicReference<>("");
             String firstReadId = cloud.nextCallId();
 
-            // 群聊首次分支：先 read_topics，再强断言工具回包真实包含授权私聊原文，并在提交前等待 revoke 生效。
+            // 群聊首次分支：先 read_topics，记录工具回包供主线程强断言授权原文可见，并在提交前等待 revoke 生效。
             cloud.enqueueForeground(toolCallResponse(firstReadId, "read_topics", Map.of(
                     "parts", List.of(Map.of("part_id", "sec", "question", "私聊说过什么？", "pages", List.of())))));
             cloud.enqueueForeground(req -> {
                 JsonNode last = req.lastMessage();
-                assertEquals("tool", last.path("role").asText());
-                assertEquals(firstReadId, last.path("tool_call_id").asText());
-                assertTrue(last.path("content").asText().contains(privateSecret),
-                        "撤权前目标群 read_topics 返回材料中必须真实包含已授权的私聊原文");
+                if ("tool".equals(last.path("role").asText()) && firstReadId.equals(last.path("tool_call_id").asText())) {
+                    preRevokeToolContent.set(last.path("content").asText(""));
+                }
                 readStarted.countDown();
                 try {
                     revokeDone.await(10, TimeUnit.SECONDS);
@@ -69,19 +73,18 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
                 return toolCallResponse(cloud.nextCallId(), "reply_current",
                         Map.of("text", "旧分支泄漏：" + privateSecret));
             });
-            // 撤权后重排的新分支：再次 read_topics，强断言模型输入与工具结果均不再包含已撤权私聊原文。
+            // 撤权后重排的新分支：再次 read_topics，记录请求体与工具回包供主线程强断言已移除。
             String postRevokeReadId = cloud.nextCallId();
             cloud.enqueueForeground(req -> {
-                assertFalse(req.rawBody().contains(privateSecret), "撤权后新分支初始上下文绝不得再含已撤权私聊正文");
+                postRevokeInitBody.set(req.rawBody());
                 return toolCallResponse(postRevokeReadId, "read_topics", Map.of(
                         "parts", List.of(Map.of("part_id", "sec", "question", "私聊说过什么？", "pages", List.of()))));
             });
             cloud.enqueueForeground(req -> {
                 JsonNode last = req.lastMessage();
-                assertEquals("tool", last.path("role").asText());
-                assertEquals(postRevokeReadId, last.path("tool_call_id").asText());
-                assertFalse(last.path("content").asText().contains(privateSecret),
-                        "撤权后新分支 read_topics 返回材料中绝不得再出现已撤权私聊原文");
+                if ("tool".equals(last.path("role").asText()) && postRevokeReadId.equals(last.path("tool_call_id").asText())) {
+                    postRevokeToolContent.set(last.path("content").asText(""));
+                }
                 return toolCallResponse(cloud.nextCallId(), "reply_current",
                         Map.of("text", "当前群内暂无可见的该条私聊记录。"));
             });
@@ -133,6 +136,20 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
                         n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()),
                         Duration.ofSeconds(15));
                 assertEquals("QUEUED", queued.path("interaction").path("outcome").asText());
+                assertTrue(queued.path("interaction").path("read_topics_calls").asInt() >= 1,
+                        "新分支须实际调用过 read_topics 取得材料");
+
+                // 在测试主线程统一强断言：撤权前确实读到了授权私聊，撤权后新分支输入与材料均已彻底移除。
+                assertTrue(preRevokeToolContent.get().contains("\"MATERIAL\"")
+                                && preRevokeToolContent.get().contains(privateSecret),
+                        "撤权前目标群 read_topics 返回材料中必须真实包含已授权的私聊原文");
+                assertFalse(postRevokeInitBody.get().isEmpty(), "撤权后必须重排新分支");
+                assertFalse(postRevokeInitBody.get().contains(privateSecret),
+                        "撤权后新分支初始上下文绝不得再含已撤权私聊正文");
+                assertTrue(postRevokeToolContent.get().contains("\"MATERIAL\""),
+                        "撤权后新分支 read_topics 必须成功返回材料对象");
+                assertFalse(postRevokeToolContent.get().contains(privateSecret),
+                        "撤权后新分支 read_topics 返回材料中绝不得再出现已撤权私聊原文");
 
                 JsonNode next = harness.sendAndReadJson(nextSendJson(), TIMEOUT);
                 assertEquals("当前群内暂无可见的该条私聊记录。", next.path("content").asText());
@@ -227,17 +244,20 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
                     throw new IllegalStateException(e);
                 }
             });
+            AtomicBoolean gen1OrganizeSawSecret = new AtomicBoolean(false);
+            AtomicReference<String> postRevokeWikiToolContent = new AtomicReference<>("");
             cloud.setBranchFallback("background_dream_organize", req -> {
                 try {
                     JsonNode root = AlphaProcessHarness.MAPPER.readTree(req.firstUserContent());
                     JsonNode sources = root.path("batch_sources");
                     JsonNode chosenRef = sources.get(0).path("ref");
                     String factText = "群内常规事实。";
-                    // 若本次整理输入包含已授权私聊，则将其写入专题页，便于随后验证撤权后彻底移除。
+                    // 若本次整理输入包含已授权私聊，则记录标志并将其写入专题页，供主线程校验首代确含授权原文。
                     for (JsonNode src : sources) {
                         if (src.path("text").asText().contains(privateSecret)) {
                             chosenRef = src.path("ref");
                             factText = "共享事实：" + privateSecret;
+                            gen1OrganizeSawSecret.set(true);
                             break;
                         }
                     }
@@ -298,42 +318,45 @@ class AlphaMcp5RevokeAndAudienceIsolationTest {
                 assertEquals("PUBLISHED", gen1.path("state").asText());
                 String firstGenId = gen1.path("generation_id").asText();
                 assertFalse(firstGenId.isBlank());
+                assertTrue(gen1OrganizeSawSecret.get(), "首代专题组页输入必须真实包含已授权私聊原文");
 
-                // 3) 运行中发送 revoke，并核对后台登记撤权变更后可触发重整理或待整理计数递增。
+                // 3) 不重启，运行中发送 revoke，通过正式字段 wiki_status.pending_count 核对目标群已登记失效变更。
                 JsonNode revResp = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         revokeNode("m-m5-wiki-revoke", grantId, "撤回专题共享")),
                         TIMEOUT);
                 assertEquals("result", revResp.path("type").asText());
                 assertEquals("DURABLE", revResp.path("state").asText());
 
-                // 撤权登记后，wiki_status 的待整理变更数必须大于 0 或直接推进到新一代 generation_id。
+                // 单条撤权受 60 秒空闲门槛约束，15 秒内严格核对目标群已登记待整理变更（pending_count > 0）。
                 JsonNode afterRevoke = Stage3ATestSupport.pollWikiStatus(harness, "group", ALLOWED_GROUP_ID,
-                        n -> n.path("pending_facts").asInt(0) > 0
-                                || n.path("pending_changes").asInt(0) > 0
-                                || (!n.path("generation_id").asText().isBlank()
-                                && !firstGenId.equals(n.path("generation_id").asText())),
+                        n -> n.path("pending_count").asInt(0) > 0,
                         Duration.ofSeconds(15));
-                boolean observedRevokeRegistered = afterRevoke.path("pending_facts").asInt(0) > 0
-                        || afterRevoke.path("pending_changes").asInt(0) > 0
-                        || !firstGenId.equals(afterRevoke.path("generation_id").asText());
-                assertTrue(observedRevokeRegistered,
-                        "运行中撤权必须被目标群后台整理登记为待处理变更或触发新代发布，实际 wiki_status=" + afterRevoke);
+                assertTrue(afterRevoke.path("pending_count").asInt(0) > 0,
+                        "运行中撤权必须立即被目标群后台整理登记（wiki_status.pending_count > 0），实际=" + afterRevoke);
 
-                // 4) 目标群再次提问调用 read_topics，核对模型输入绝不再包含已撤权私聊原文。
+                // 4) 目标群再次提问调用 read_topics，主线程强断言确实取过材料且不再包含已撤权私聊原文。
                 String qReadId = cloud.nextCallId();
                 cloud.enqueueForeground(toolCallResponse(qReadId, "read_topics", Map.of(
                         "parts", List.of(Map.of("part_id", "chk", "question", "查共享信息", "pages", List.of("shared-info"))))));
                 cloud.enqueueForeground(req -> {
-                    assertFalse(req.rawBody().contains(privateSecret),
-                            "撤权后目标群 read_topics 的专题事实与原文中绝不得再出现已撤权私聊原文");
+                    JsonNode last = req.lastMessage();
+                    if ("tool".equals(last.path("role").asText()) && qReadId.equals(last.path("tool_call_id").asText())) {
+                        postRevokeWikiToolContent.set(last.path("content").asText(""));
+                    }
                     return toolCallResponse(cloud.nextCallId(), "reply_current", Map.of("text", "已撤权信息不可见。"));
                 });
                 String qEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         groupReceiveNode("m-m5-wiki-q", "查一下刚才共享的信息",
                                 "2026-12-13T11:25:00Z", "2026-12-13T11:25:01Z")),
                         TIMEOUT).path("event_id").asText();
-                pollProgress(harness, qEv,
+                JsonNode qDone = pollProgress(harness, qEv,
                         n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
+                assertEquals(1, qDone.path("interaction").path("read_topics_calls").asInt(),
+                        "末次群问必须真实完成一次 read_topics 取数");
+                assertTrue(postRevokeWikiToolContent.get().contains("\"MATERIAL\""),
+                        "末次 read_topics 必须返回 MATERIAL");
+                assertFalse(postRevokeWikiToolContent.get().contains(privateSecret),
+                        "撤权后目标群 read_topics 返回的专题事实与原文中绝不得再出现已撤权私聊原文");
 
                 harness.closeStdin();
                 assertEquals(0, harness.waitForExit(TIMEOUT));
