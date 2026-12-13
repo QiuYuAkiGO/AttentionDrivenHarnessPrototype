@@ -70,6 +70,8 @@ final class AlphaToolQueue {
     if (task==null || route==null || !route.has("protocol")) return;
     if (ref.revision()<=route.path("effective_revision").asLong(task.receipt().path("revision").asLong())) return;
 
+    if (ref.revision()<route.path("invalidated_by_revision").asLong()) return;
+    route.remove("invalidated_by_revision");
     // 尚未归类的旧版本已作废，不能再向模型提供，也不能阻塞同受众后续的有效变更。
     String oldKey=route.path("effective_command").asText(original);
     ledger.update("UPDATE wiki_inbound SET consumed=1 WHERE event_key=? AND kind='MESSAGE'",oldKey);
@@ -105,11 +107,13 @@ final class AlphaToolQueue {
    * @throws SQLException 读取授权范围或保存暂停状态失败
    */
   void invalidateChanged(JsonNode change) throws SQLException {
-    if (active==null || change.path("seq").asLong()<=active.floor) return;
     String op=change.path("op").asText();
     if (!Set.of("REVOKE","RETRACT","REPLACE","CORRECT","SOURCE_CHANGED","ASSERTION_UPDATED").contains(op)) return;
     String id=change.path("record_id").asText();
     long revision=change.path("revision").asLong();
+    // 自消息的有效性取决于来源修订，与是否占有模型槽、何时开始本轮读取无关。
+    if (Set.of("RETRACT","REPLACE","CORRECT").contains(op)) retireSource(id,revision);
+    if (active==null || change.path("seq").asLong()<=active.floor) return;
     boolean revoke=op.equals("REVOKE");
     if (revoke) {
       // 变更页没有收件群。只有当前分支实际读取过该修订，才为这次通知核对本群 CITE。
@@ -117,12 +121,54 @@ final class AlphaToolQueue {
         active.checkGrant(new AlphaEvidence.Ref(id,revision),change.get("seq").asLong());
       return;
     }
-    if (!revoke && active.source.id().equals(id) && revision>active.source.revision()) {
-      // 通知不含新正文，不能用失效的本地副本继续推理。
+    // 其他来源更新仍按原规则丢弃失效的在途分支。
+    if (active.source.id().equals(id) && revision>active.source.revision()) {
       var old=active;
       interruptUnless(null);
       old.fail("STALE_CONTEXT");
-    } else if (active.reads!=null && active.reads.includes(id,revision,revoke)) interruptUnless(null);
+    } else if (active.reads!=null && active.reads.includes(id,revision,false)) interruptUnless(null);
+  }
+
+  /**
+   * 变更页没有替换正文，持久停用旧输入并释放其整理水位。保留已提交动作和原始回执。
+   * @param id 同流来源记录标识
+   * @param revision 使本地旧正文失效的新修订
+   * @throws SQLException 查询或更新入站账本失败
+   */
+  private void retireSource(String id,long revision) throws SQLException {
+    List<String> keys=new ArrayList<>();
+    try (var query=ledger.connection().prepareStatement("""
+        SELECT event_id FROM events WHERE path='/v2/ingest' AND state='DURABLE'
+          AND json_extract(details,'$.record_id')=?
+        """)) {
+      query.setString(1,id);
+      try (var rows=query.executeQuery()) {
+        while (rows.next()) keys.add(rows.getString(1));
+      }
+    }
+    if (keys.isEmpty()) return;
+    ledger.transaction(() -> {
+      for (String key:keys) {
+        var task=store.task(key);
+        var route=(ObjectNode)store.route(key);
+        if (task==null || route==null || !route.has("protocol")) continue;
+        long current=route.path("effective_revision").asLong(task.receipt().path("revision").asLong());
+        if (revision<=current || revision<=route.path("invalidated_by_revision").asLong()) continue;
+        if (active!=null && active.task.id().equals(key)) {
+          interruptUnless(null);
+          route=(ObjectNode)store.route(key);
+        }
+        if (task.open()) {
+          store.state(key,"FAILED");
+          route.put("outcome","FAILED").put("error_code","STALE_CONTEXT");
+        }
+        route.put("invalidated_by_revision",revision).put("analysis","NOT_APPLICABLE");
+        route.remove("analysis_retry_at");
+        ledger.update("UPDATE wiki_inbound SET consumed=1 WHERE event_key=? AND kind='MESSAGE'",
+            route.path("effective_command").asText(key));
+        store.saveRoute(key,route);
+      }
+    });
   }
 
   /** 撤销未提交步骤并废弃旧分支的本地对话。 */
