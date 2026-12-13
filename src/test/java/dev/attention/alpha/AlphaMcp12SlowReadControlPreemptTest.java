@@ -65,14 +65,17 @@ class AlphaMcp12SlowReadControlPreemptTest {
                 String evId = recv.path("event_id").asText();
                 assertTrue(recallEntered.await(10, TimeUnit.SECONDS), "应已进入阻塞中的 /v2/recall");
 
-                // 在放开慢读前发送 RETRACT 控制帧：必须立即返回 DURABLE 确认，绝不能卡到慢读超时。
+                // 在放开慢读前发送 RETRACT 控制帧：必须远快于单次 2 秒 HTTP 超时并立即返回 DURABLE 确认。
+                long t0 = System.nanoTime();
                 JsonNode corrResp = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         correctNode("group", ALLOWED_GROUP_ID, "200999", "m-m12-recall-ret",
                                 recv.path("record_id").asText(), recv.path("revision").asLong(),
                                 "RETRACT", null, "慢检索期间撤回")),
                         Duration.ofSeconds(5));
+                long ackMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
                 assertEquals("result", corrResp.path("type").asText(), "慢检索期间控制帧必须在放开慢读前收到确认");
                 assertEquals("DURABLE", corrResp.path("state").asText());
+                assertTrue(ackMs < 1_500, "控制帧确认耗时须短于单次 HTTP 超时(2s)，实际=" + ackMs + "ms");
 
                 // 放开慢读，等待短暂窗口核对迟到检索不会触发第 3 次前台模型推理或外发。
                 recallRelease.countDown();
@@ -140,14 +143,17 @@ class AlphaMcp12SlowReadControlPreemptTest {
                 String evId = recv.path("event_id").asText();
                 assertTrue(readEntered.await(10, TimeUnit.SECONDS), "应已进入首次近期材料慢读 /v2/read");
 
-                // 放开慢读前立刻发送 REPLACE，必须立即收到 DURABLE 确认。
+                // 放开慢读前立刻发送 REPLACE，必须远快于单次 2 秒 HTTP 超时并立即收到 DURABLE 确认。
+                long t0 = System.nanoTime();
                 JsonNode corrResp = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         correctNode("group", ALLOWED_GROUP_ID, "200999", "m-m12-read-rep",
                                 recv.path("record_id").asText(), recv.path("revision").asLong(),
                                 "REPLACE", newText, "首次慢读期间更正")),
                         Duration.ofSeconds(5));
+                long ackMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
                 assertEquals("result", corrResp.path("type").asText(), "首次慢读期间控制帧必须在放开慢读前收到确认");
                 assertEquals("DURABLE", corrResp.path("state").asText());
+                assertTrue(ackMs < 1_500, "控制帧确认耗时须短于单次 HTTP 超时(2s)，实际=" + ackMs + "ms");
 
                 readRelease.countDown();
 
