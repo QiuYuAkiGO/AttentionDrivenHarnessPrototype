@@ -100,6 +100,18 @@ class AlphaMcp11InFlightSelfCorrectionTest {
                 assertEquals("已按最新修订作答。", next.path("content").asText());
                 assertEquals("empty", harness.sendAndReadJson(nextSendJson(), TIMEOUT).path("type").asText());
 
+                // 等待后台归纳完成，核对后台输入同样基于最新有效修订（含 newText 且不含 oldText）。
+                pollProgress(harness, eventId,
+                        n -> "RECORDED".equals(n.path("interaction").path("analysis").asText())
+                                && !cloud.requestsForBranch("background_analysis").isEmpty(),
+                        Duration.ofSeconds(15));
+                java.util.List<AlphaMcpMockCloudServer.CapturedRequest> anaReqs =
+                        cloud.requestsForBranch("background_analysis");
+                assertFalse(anaReqs.isEmpty(), "更正后应有对应后台归纳请求");
+                String lastAnaUser = anaReqs.get(anaReqs.size() - 1).firstUserContent();
+                assertTrue(lastAnaUser.contains(newText), "后台归纳输入必须使用最新有效修订正文");
+                assertFalse(lastAnaUser.contains(oldText), "后台归纳输入绝不得继续使用旧正文");
+
                 harness.closeStdin();
                 assertEquals(0, harness.waitForExit(TIMEOUT));
             }
