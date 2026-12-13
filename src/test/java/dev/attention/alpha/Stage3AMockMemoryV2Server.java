@@ -134,6 +134,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
     private volatile java.util.concurrent.CountDownLatch readBlockRelease;
     private volatile java.util.concurrent.CountDownLatch recallBlockEntered;
     private volatile java.util.concurrent.CountDownLatch recallBlockRelease;
+    private final AtomicLong deliveredChangesMaxSeq = new AtomicLong(0);
 
     /**
      * 启动绑定到回环随机端口的阶段 3A 模拟 Memory v2 服务器。
@@ -235,6 +236,25 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         long seq = seqGen.incrementAndGet();
         changes.add(new ChangeItem(seq, "REVOKE", g.recordId, g.revision, grantId));
         return seq;
+    }
+
+    /**
+     * 等待客户端经 {@code /v2/changes} 至少读取到覆盖 {@code targetSeq} 的变更页。
+     *
+     * @param targetSeq 目标变更序号
+     * @param timeout   最大等待时长
+     * @return 是否在超时前观测到覆盖该序号的变更拉取
+     * @throws InterruptedException 等待被中断时抛出
+     */
+    boolean awaitChangesDelivered(long targetSeq, java.time.Duration timeout) throws InterruptedException {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (System.nanoTime() < deadline) {
+            if (deliveredChangesMaxSeq.get() >= targetSeq) {
+                return true;
+            }
+            Thread.sleep(50);
+        }
+        return deliveredChangesMaxSeq.get() >= targetSeq;
     }
 
     /**
@@ -649,6 +669,7 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         ObjectNode resp = MAPPER.createObjectNode();
         resp.put("stream_id", streamId);
         resp.put("through", through);
+        deliveredChangesMaxSeq.accumulateAndGet(through, Math::max);
         long nextAfter = after;
         ArrayNode items = resp.putArray("items");
         for (ChangeItem c : changes) {

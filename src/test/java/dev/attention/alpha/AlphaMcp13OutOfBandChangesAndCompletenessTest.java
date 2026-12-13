@@ -86,8 +86,10 @@ class AlphaMcp13OutOfBandChangesAndCompletenessTest {
             });
 
             Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
-            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
-                    mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString()));
+            // 仅在本对照用例的临时配置中显式允许两个测试群，确保无关群授权本身可通过白名单校验。
+            Map<String, String> props = mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString());
+            props.put("allowedGroupIds", ALLOWED_GROUP_ID + ",999888777");
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"), props);
 
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
@@ -114,10 +116,10 @@ class AlphaMcp13OutOfBandChangesAndCompletenessTest {
                         TIMEOUT).path("event_id").asText();
                 assertTrue(preReadDone.await(10, TimeUnit.SECONDS), "应先在旧分支完成 read_topics");
 
-                // 不发送本地 revoke 帧，仅模拟其他进程直接在 Memory 侧撤权并推进 /v2/changes。
-                mem.revokeGrantOutOfBand(grantId);
-                // 等待短暂窗口让同流变更游标拉取 /v2/changes 后再释放旧分支迟到回复。
-                Thread.sleep(1_500);
+                // 不发送本地 revoke 帧，仅模拟其他进程直接在 Memory 侧撤权并等待 Alpha 确实从 /v2/changes 读到该序号。
+                long revokeSeq = mem.revokeGrantOutOfBand(grantId);
+                assertTrue(mem.awaitChangesDelivered(revokeSeq, Duration.ofSeconds(10)),
+                        "Alpha 同流变更游标必须在超时前从 /v2/changes 拉取到包含外部撤权序号的变更页");
                 oobRevoked.countDown();
 
                 JsonNode queued = pollProgress(harness, qEv,
@@ -169,8 +171,10 @@ class AlphaMcp13OutOfBandChangesAndCompletenessTest {
             });
 
             Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
-            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
-                    mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString()));
+            // 仅在本对照用例的临时配置中显式允许两个测试群，确保无关群授权本身可通过白名单校验。
+            Map<String, String> props = mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString());
+            props.put("allowedGroupIds", ALLOWED_GROUP_ID + ",999888777");
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"), props);
 
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
@@ -181,13 +185,16 @@ class AlphaMcp13OutOfBandChangesAndCompletenessTest {
                         TIMEOUT);
                 pollProgress(harness, privRecv.path("event_id").asText(),
                         n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
-                // 授权给另一个无关群会话。
+                // 授权给另一个在白名单内的无关群会话，并先强断言授权 DURABLE 与非空 grant_id。
                 JsonNode grantResp = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         grantNode("m-m13-unrel-grant", privRecv.path("record_id").asText(),
                                 privRecv.path("revision").asLong(), otherGroupConv, "CITE", "无关群授权",
                                 "2026-12-13T17:10:05Z")),
                         TIMEOUT);
+                assertEquals("result", grantResp.path("type").asText());
+                assertEquals("DURABLE", grantResp.path("state").asText());
                 String unrelatedGrantId = grantResp.path("grant_id").asText();
+                assertFalse(unrelatedGrantId.isBlank(), "无关群授权必须返回非空 grant_id");
 
                 String qEv = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         groupReceiveNode("m-m13-unrel-q", "今天天气怎么样？",
@@ -195,9 +202,10 @@ class AlphaMcp13OutOfBandChangesAndCompletenessTest {
                         TIMEOUT).path("event_id").asText();
                 assertTrue(fgEntered.await(10, TimeUnit.SECONDS));
 
-                // 外部撤销无关授权，等待游标拉取后放行原分支。
-                mem.revokeGrantOutOfBand(unrelatedGrantId);
-                Thread.sleep(1_200);
+                // 外部撤销无关授权，等待 Alpha 从 /v2/changes 实际拉取到该序号后再放行原分支。
+                long unrelSeq = mem.revokeGrantOutOfBand(unrelatedGrantId);
+                assertTrue(mem.awaitChangesDelivered(unrelSeq, Duration.ofSeconds(10)),
+                        "Alpha 应实际拉取到覆盖无关撤权序号的变更页");
                 releaseFg.countDown();
 
                 JsonNode queued = pollProgress(harness, qEv,
@@ -239,8 +247,10 @@ class AlphaMcp13OutOfBandChangesAndCompletenessTest {
                     toolCallResponse(cloud.nextCallId(), "finish_without_reply", Map.of()));
 
             Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
-            Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
-                    mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString()));
+            // 仅在本对照用例的临时配置中显式允许两个测试群，确保无关群授权本身可通过白名单校验。
+            Map<String, String> props = mcpConfig("state", mem.baseUrl(), modelCfg.getFileName().toString());
+            props.put("allowedGroupIds", ALLOWED_GROUP_ID + ",999888777");
+            Path cfg = writeConfig(tempDir.resolve("alpha.properties"), props);
 
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
