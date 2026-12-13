@@ -336,7 +336,7 @@ final class AlphaSession {
   /** 确认持久回执，并把权限与修订的水位传给后续前台读取。 */
   private void complete(AlphaLedger.Entry entry, ObjectNode receipt) throws SQLException {
     ledger.complete(entry.key(), "DURABLE", receipt,
-        () -> dreaming.onDurable(ledger.find(entry.key())));
+        () -> { dreaming.onDurable(ledger.find(entry.key())); foreground.durable(entry.key()); });
     if (entry.key().startsWith("cmd:")) foreground.noteChange(receipt.path("seq").longValue());
   }
 

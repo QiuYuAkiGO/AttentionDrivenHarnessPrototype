@@ -78,6 +78,7 @@ final class AlphaForeground implements AutoCloseable {
   private final Set<String> forced = new LinkedHashSet<>();
   private List<String> scoredPool = List.of();
   private Run running;
+  private final AlphaToolQueue queue;
   private String focus;
   private long cooldownUntil;
   private long nextCooldownSave;
@@ -99,6 +100,7 @@ final class AlphaForeground implements AutoCloseable {
     this.stream = binding.stream();
     this.knownSeq = binding.head();
     this.focus = store.focus();
+    queue = config.tools() ? new AlphaToolQueue(ledger,store,model,stream,config) : null;
     this.forced.addAll(store.urgent());
     long remaining = store.cooldown();
     if (remaining > 0) cooldownUntil = System.nanoTime() + Math.min(remaining, COOLDOWN);
@@ -111,6 +113,11 @@ final class AlphaForeground implements AutoCloseable {
       sendDeadlines.put(deadline.getKey(), monotonic + offset);
     }
     expireSends(monotonic);
+  }
+
+  /** 与入站回执同事务登记新协议任务和归纳资格。 */
+  void durable(String key) throws SQLException {
+    if (queue!=null && key.startsWith("msg:")) queue.register(store.task(key));
   }
 
   /** 接入 Dreaming 已发布代及受众增量登记。 */
@@ -128,6 +135,7 @@ final class AlphaForeground implements AutoCloseable {
         var task = store.task(id);
         if (task == null || !task.open() || !task.eligible(now)) continue;
         eligibleTargets.add(id);
+        if (queue != null) { queue.interruptUnless(id); continue; }
         if (focus == null && running != null) stopRun();
         if (focus != null && !id.equals(focus)) {
           // 加急可撤销客户端调用，已交付的旧模型片段没有提交入口。
@@ -143,6 +151,7 @@ final class AlphaForeground implements AutoCloseable {
 
   /** 失效命令已受理时废弃尚未提交的模型现场，防止迟到结果沿用旧权限。 */
   void invalidate() throws SQLException {
+    if (queue!=null) queue.interruptUnless(null);
     stopRun();
     scores.clear();
     prefixes.clear();
@@ -180,6 +189,7 @@ final class AlphaForeground implements AutoCloseable {
 
   /** 判断前台是否没有任何可立即执行、正在推理或等待推理槽的工作。 */
   boolean idle() throws SQLException {
+    if (queue!=null && queue.busy()) return false;
     if (running != null) return false;
     Instant now = Instant.now();
     return store.openTasks().stream().filter(this::allowed)
@@ -190,23 +200,32 @@ final class AlphaForeground implements AutoCloseable {
   /** 推进步骤、到期和下一次模型调用，模型在独立线程等待网络。 */
   void tick() throws SQLException, InterruptedException {
     Instant now = Instant.now();
-    maintainCooldown();
+    if (queue==null) maintainCooldown();
     preempt();
     var open = store.openTasks().stream().filter(this::allowed).toList();
     for (Task task : open) {
       if (task.expired(now)) {
         if (running != null && running.execution() != null && running.execution().id().equals(task.id()))
           stopRun();
-        store.state(task.id(), "EXPIRED");
+        if (queue!=null) queue.expire(task);
+        else store.state(task.id(), "EXPIRED");
         clearUrgency(task.id());
         if (task.id().equals(focus)) setFocus(null);
       } else if (task.ingest().equals("DURABLE") && task.type().equals("nudge") && task.eligible(now)) {
-        store.attach(task, related(task), true);
+        if (queue!=null) queue.attach(task,related(task));
+        else store.attach(task, related(task), true);
       }
     }
     var candidates = store.openTasks().stream().filter(this::allowed)
         .filter(task -> task.ingest().equals("DURABLE") && task.eligible(now) && !task.type().equals("nudge"))
         .sorted(ARRIVAL).toList();
+    if (queue!=null) {
+      if (!backgroundBusy.getAsBoolean() && !store.pendingInvalidation()) {
+        for (String id : List.copyOf(forced)) if (!store.task(id).open()) clearUrgency(id);
+        queue.tick(candidates,forced,this::related);
+      }
+      return;
+    }
     var pool = candidates.stream().map(Task::id).toList();
     if (!pool.equals(scoredPool)) {
       scores.clear();
@@ -749,7 +768,8 @@ final class AlphaForeground implements AutoCloseable {
     var result = AlphaSession.result("progress", key, task.state()).put("committed_count", task.count())
         .put("nudge_count", store.nudgeCount(key, Instant.now()));
     var route = store.route(task.id());
-    if (route != null) result.set("memory_route", visibleRoute(task, (ObjectNode) route));
+    if (route!=null && route.has("protocol")) result.set("interaction",AlphaToolQueue.publicView(route));
+    else if (route != null) result.set("memory_route", visibleRoute(task, (ObjectNode) route));
     var actions = result.putArray("actions");
     for (var action : store.actions(key)) {
       var row = Json.obj("action_key", action.key(), "kind", action.kind(), "index", action.index(),
@@ -939,6 +959,7 @@ final class AlphaForeground implements AutoCloseable {
 
   /** Clean shutdown with the final monotonic cooldown and without retaining a draft task. */
   @Override public void close() throws SQLException {
+    if (queue!=null) queue.interruptUnless(null);
     stopRun();
     if (cooldownUntil != 0) store.cooldown(Math.max(0, cooldownUntil - System.nanoTime()));
   }

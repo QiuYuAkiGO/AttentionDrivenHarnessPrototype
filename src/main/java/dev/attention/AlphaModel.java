@@ -141,6 +141,23 @@ final class AlphaModel implements AutoCloseable {
     return endpoint == null ? new RouteReply(Json.str(mock(operation, input)), null) : cloud(messages);
   }
 
+  /** 当前工具请求的响应。网络可重试错误与明确拒绝分开处理。 */
+  record ToolReply(JsonNode body, int status) {}
+
+  /** 使用 EXEC 端点，工具协议不叠加旧 JSON 模式。 */
+  ToolReply toolRequest(ObjectNode body, long millis) throws InterruptedException {
+    var request = HttpRequest.newBuilder(endpoint.uri()).timeout(Duration.ofMillis(millis))
+        .header("Content-Type", "application/json")
+        .header("Authorization", "Bearer " + endpoint.secret())
+        .POST(HttpRequest.BodyPublishers.ofString(Json.str(body.put("model",endpoint.model())))).build();
+    HttpResponse<String> response;
+    try { response = http.send(request, HttpResponse.BodyHandlers.ofString()); }
+    catch (IOException failure) { return new ToolReply(null,503); }
+    if (response.statusCode()!=200) return new ToolReply(null,response.statusCode());
+    try { return new ToolReply(AlphaMcpSession.parse(response.body()),200); }
+    catch (IOException malformed) { return new ToolReply(Json.obj(),200); }
+  }
+
   /** 使用 OpenAI 兼容接口取得模型原文，缺失的 content 交由评分契约校验。 */
   private RouteReply cloud(List<JsonNode> messages) throws IOException, InterruptedException {
     var body = Json.obj("model", endpoint.model(), "messages", messages, "stream", false,
