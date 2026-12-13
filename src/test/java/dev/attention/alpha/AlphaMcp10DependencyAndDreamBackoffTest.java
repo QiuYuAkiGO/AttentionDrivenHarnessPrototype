@@ -223,9 +223,12 @@ class AlphaMcp10DependencyAndDreamBackoffTest {
                 assertEquals(callsAfterSecondFail, cloud.requestsForBranch("background_dream_analyze").size(),
                         "重启后 120 秒退避期内绝不得提前发起第 3 次整理");
 
+                // 等待第 3 次尝试发出并完成失败记账（离开 BUILDING 与 BACKOFF）后再重启，确保停试状态已持久化。
                 Stage3ATestSupport.pollWikiStatus(run3, "group", ALLOWED_GROUP_ID,
-                        n -> cloud.requestsForBranch("background_dream_analyze").size() > callsAfterSecondFail,
-                        Duration.ofSeconds(135));
+                        n -> cloud.requestsForBranch("background_dream_analyze").size() > callsAfterSecondFail
+                                && !"BUILDING".equals(n.path("worker_state").asText())
+                                && !"BACKOFF".equals(n.path("worker_state").asText()),
+                        Duration.ofSeconds(140));
                 long elapsedBeforeThird = System.currentTimeMillis() - secondFailMs;
                 assertTrue(elapsedBeforeThird >= 115_000,
                         "第 3 次整理须遵守至少 120 秒退避期限，实际经过=" + elapsedBeforeThird + "ms");
