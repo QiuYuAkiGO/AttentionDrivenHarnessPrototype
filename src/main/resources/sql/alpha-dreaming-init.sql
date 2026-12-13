@@ -89,3 +89,10 @@ CREATE TABLE IF NOT EXISTS wiki_grant(
   record_id TEXT NOT NULL,
   record_rev INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS wiki_retry(
+  scope_key TEXT PRIMARY KEY REFERENCES wiki_audience(scope_key),
+  failures INTEGER NOT NULL CHECK(failures BETWEEN 1 AND 3),
+  retry_at_ms INTEGER,
+  CHECK((failures=3)=(retry_at_ms IS NULL))
+);

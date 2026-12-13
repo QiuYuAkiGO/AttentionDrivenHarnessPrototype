@@ -1032,6 +1032,7 @@ final class AlphaDreaming {
             UPDATE wiki_change SET consumed_gen=?
              WHERE scope_key=? AND seq<=? AND consumed_gen IS NULL
             """, frozen.generationId(), frozen.scopeKey(), frozen.throughSeq());
+        ledger.update("DELETE FROM wiki_retry WHERE scope_key=?", frozen.scopeKey());
         ledger.update("UPDATE wiki_generation SET state='ACTIVE' WHERE generation_id=?",
             frozen.generationId());
       });
@@ -1068,6 +1069,7 @@ final class AlphaDreaming {
             UPDATE wiki_change SET consumed_gen=?
              WHERE scope_key=? AND seq<=? AND consumed_gen IS NULL
             """, frozen.generationId(), frozen.scopeKey(), frozen.throughSeq());
+        ledger.update("DELETE FROM wiki_retry WHERE scope_key=?", frozen.scopeKey());
         ledger.update("UPDATE wiki_generation SET state='ACTIVE' WHERE generation_id=?",
             frozen.generationId());
       });
@@ -1089,20 +1091,41 @@ final class AlphaDreaming {
   private void fail(Job job, String reason, String detail) throws SQLException {
     Frozen frozen = job == null ? null : job.frozen;
     if (frozen != null) {
-      ledger.update("UPDATE wiki_generation SET state='ABANDONED', detail=? WHERE generation_id=?",
-          detail, frozen.generationId());
-      ledger.update("INSERT INTO wiki_reject VALUES (?,?,?,?,?)",
-          frozen.scopeKey(), frozen.generationId(), reason, detail, System.currentTimeMillis());
+      String scope = frozen.scopeKey();
+      int count = Math.min(3, failures.getOrDefault(scope, 0) + 1);
+      long now = System.currentTimeMillis();
+      Long deadline = count == 3 ? null : now + (count == 1 ? 30_000L : 120_000L);
+      // 失败代、拒绝原因和下一次资格一起落盘，避免崩溃后丢掉退避或重复扣次。
+      ledger.transaction(() -> {
+        ledger.update("UPDATE wiki_generation SET state='ABANDONED', detail=? WHERE generation_id=?",
+            detail, frozen.generationId());
+        ledger.update("INSERT INTO wiki_reject VALUES (?,?,?,?,?)",
+            scope, frozen.generationId(), reason, detail, now);
+        ledger.update("""
+            INSERT INTO wiki_retry(scope_key,failures,retry_at_ms) VALUES (?,?,?)
+            ON CONFLICT(scope_key) DO UPDATE SET failures=excluded.failures,retry_at_ms=excluded.retry_at_ms
+            """, scope, count, deadline);
+      });
+      restoreRetry(scope, count, deadline);
       System.err.println(Json.str(Json.obj("level", "WARN", "code", "WIKI_REJECT",
-          "reason", reason, "generation_id", frozen.generationId(),
-          "scope_key", frozen.scopeKey(), "detail", detail)));
-      int count = failures.merge(frozen.scopeKey(), 1, Integer::sum);
-      // 同一受众连续失败两次后只再试一次，保留未消费的原始水位。
-      retryAfterNanos.put(frozen.scopeKey(), count >= 3 ? Long.MAX_VALUE :
-          System.nanoTime() + Duration.ofSeconds(count == 1 ? 30 : 120).toNanos());
-      workerState.put(frozen.scopeKey(), "BACKOFF");
+          "reason", reason, "generation_id", frozen.generationId(), "scope_key", scope,
+          "failures", count, "retry_at_ms", deadline)));
     }
     current = null;
+  }
+
+  /**
+   * 将剩余退避期换算为进程内单调时钟，重启前已经等待的时间计入期限。
+   * @param scope 目标受众
+   * @param count 连续失败次数
+   * @param deadline 下次可执行的时间戳，空值表示已停止自动重试
+   */
+  private void restoreRetry(String scope, int count, Long deadline) {
+    failures.put(scope, count);
+    long remaining = deadline == null ? 0 : Math.max(0, deadline - System.currentTimeMillis());
+    retryAfterNanos.put(scope, deadline == null ? Long.MAX_VALUE :
+        System.nanoTime() + Duration.ofMillis(remaining).toNanos());
+    workerState.put(scope, deadline == null || remaining > 0 ? "BACKOFF" : "WAITING");
   }
 
   /** 计算批次可引用的最新来源：同记录后到的修订或撤权覆盖先前来源。 */
@@ -1567,6 +1590,15 @@ final class AlphaDreaming {
             ledger.update("INSERT OR REPLACE INTO wiki_grant VALUES (?,?,?,?)",
                 grantId, scope, record, revision);
         }
+      }
+    }
+    // 首个 wiki_status 可以在第一次调度前到达，因此必须在 ready 前恢复。
+    try (var sql = ledger.connection().createStatement();
+         var rows = sql.executeQuery("SELECT scope_key,failures,retry_at_ms FROM wiki_retry")) {
+      while (rows.next()) {
+        long at = rows.getLong(3);
+        Long deadline = rows.wasNull() ? null : at;
+        restoreRetry(rows.getString(1), rows.getInt(2), deadline);
       }
     }
     resumeGenerations();
