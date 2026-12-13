@@ -16,13 +16,17 @@ final class AlphaToolQueue {
   private final AlphaForegroundStore store;
   private final AlphaModel model;
   private final String stream;
+  private final AlphaMemory backend;
+  private final java.util.function.LongSupplier watermark;
   private final AlphaConfig config;
   private final Map<String,Long> ready = new LinkedHashMap<>();
   private long ticket, quietSince;
   private Turn active;
 
   /** 共用会话的唯一数据库写入者和渠道绑定。 */
-  AlphaToolQueue(AlphaLedger ledger, AlphaForegroundStore store, AlphaModel model,String stream,AlphaConfig config) {
+  AlphaToolQueue(AlphaLedger ledger, AlphaForegroundStore store, AlphaModel model,String stream,AlphaConfig config,AlphaMemory backend,java.util.function.LongSupplier watermark) {
+    this.backend=backend;
+    this.watermark=watermark;
     this.ledger=ledger;
     this.store=store;
     this.model=model;
@@ -139,9 +143,10 @@ final class AlphaToolQueue {
     long started, retryAfter;
     int errors, retries;
     SQLException databaseFailure;
+    AlphaToolReads reads;
 
     /** 根据已提交状态裁剪可用动作，目标和正文均取自受信入账记录。 */
-    Turn(Task t,boolean background,List<String> links) throws SQLException {
+    Turn(Task t,boolean background,List<String> links) throws SQLException,InterruptedException {
       task=t;
       analysis=background;
       targets=links;
@@ -174,7 +179,12 @@ final class AlphaToolQueue {
           user.set("event",event.put("received_at",t.received().toString()).put("type",wake?"reminder":t.type())
               .put("explicit_reply_to",t.replyId()).put("nudge_count",store.nudgeCount(t.id(),Instant.now())));
           user.set("conversation",Json.obj("type",t.chatType()));
-          user.putArray("directory");
+          reads=new AlphaToolReads(ledger,store,t,config,stream,backend,watermark.getAsLong(),route);
+          try { user.set("directory",Json.M.valueToTree(reads.directory())); }
+          catch (AlphaQuestionMemory.Unavailable e) {
+            user.putArray("directory");
+            user.put("directory_unavailable",true);
+          }
           user.putArray("recent_context");
           user.putArray("committed_steps");
           if (plain) {
@@ -263,6 +273,7 @@ final class AlphaToolQueue {
     /** 在唯一写线程验证当前步骤并提交，端点无法指定外部地址。 */
     ObjectNode apply(String name,ObjectNode args) throws SQLException {
       if (analysis) return classify(args);
+      if (name.equals("read_topics") || name.equals("search_memory")) return reads.call(name,args);
       if (name.equals("defer_current")) return schedule(args);
       if (name.equals("attach_nudge")) {
         String target=args.get("target").asText();
@@ -278,7 +289,7 @@ final class AlphaToolQueue {
         return success(Json.obj("state","NO_REPLY"));
       }
       boolean list=name.equals("append_current");
-      if (!list && !name.equals("reply_current")) return error("INVALID_ARGUMENT","/parts","尚未取得可用材料");
+      if (!list && !name.equals("reply_current")) throw new IllegalStateException(name);
       int index=task.count();
       if (list && args.get("index").intValue()!=index) return error("INVALID_ARGUMENT","/index","只可提交当前项");
       String value=list?task.attention().get("items").get(index).asText():args.get("text").asText();

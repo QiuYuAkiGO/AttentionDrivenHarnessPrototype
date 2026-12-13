@@ -100,7 +100,7 @@ final class AlphaForeground implements AutoCloseable {
     this.stream = binding.stream();
     this.knownSeq = binding.head();
     this.focus = store.focus();
-    queue = config.tools() ? new AlphaToolQueue(ledger,store,model,stream,config) : null;
+    queue = config.tools() ? new AlphaToolQueue(ledger,store,model,stream,config,memory,()->knownSeq) : null;
     this.forced.addAll(store.urgent());
     long remaining = store.cooldown();
     if (remaining > 0) cooldownUntil = System.nanoTime() + Math.min(remaining, COOLDOWN);
