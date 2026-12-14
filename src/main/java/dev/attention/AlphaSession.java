@@ -50,6 +50,9 @@ final class AlphaSession {
     /** 由唯一账本线程按到达顺序取帧，最多等待一轮定时检查。 */
     Input poll() throws InterruptedException { return queue.poll(100, TimeUnit.MILLISECONDS); }
 
+    /** 已到达的控制帧应先于读取结果生效，避免在撤权排队期间提交旧答。 */
+    synchronized boolean waiting() { return pending!=null || !queue.isEmpty(); }
+
     /** 返回当前无等待帧的时刻，或任一尚未处理帧的最早接收时刻。 */
     synchronized long idleCutoff() {
       var head = queue.peek();
@@ -97,11 +100,10 @@ final class AlphaSession {
       binding = existing;
     }
     ledger.resetPendingSchedule();
-    foreground = new AlphaForeground(config, ledger, memory, binding, model, health.retrievalMode());
+    foreground = new AlphaForeground(config, ledger, memory, new AlphaLedger.Binding(
+        binding.character(), binding.source(), binding.account(), binding.stream(), health.head()), model);
     dreaming = new AlphaDreaming(config, ledger, memory, model, binding.stream());
     dreaming.recover();
-    foreground.backgroundGate(dreaming::wireBusy);
-    foreground.questionState(new AlphaQuestionSnapshot(config, ledger, binding.stream()));
     foreground.noteChange(health.head());
   }
 
@@ -160,9 +162,11 @@ final class AlphaSession {
           // 优先按已收帧的时间结算，避免定时检查抢过队列里的有效回执。
           foreground.expireSends(queue.idleCutoff());
         }
+        if (queue.waiting()) continue;
         var entry = ledger.nextPending(config);
         if (entry != null) reconcile(entry);
-        foreground.tick();
+        if (queue.waiting()) continue;
+        foreground.tick(dreaming);
         dreaming.tick(foreground.idle());
       }
     } finally {
@@ -336,7 +340,7 @@ final class AlphaSession {
   /** 确认持久回执，并把权限与修订的水位传给后续前台读取。 */
   private void complete(AlphaLedger.Entry entry, ObjectNode receipt) throws SQLException {
     ledger.complete(entry.key(), "DURABLE", receipt,
-        () -> dreaming.onDurable(ledger.find(entry.key())));
+        () -> { dreaming.onDurable(ledger.find(entry.key())); foreground.durable(entry.key()); });
     if (entry.key().startsWith("cmd:")) foreground.noteChange(receipt.path("seq").longValue());
   }
 

@@ -236,58 +236,19 @@ final class AlphaForegroundStore {
     ledger.update("UPDATE foreground SET model_times=? WHERE event_id=?", Json.str(times), event);
   }
 
-  /** 在一个事务内保存动作、检查点及其下一步资格。 */
-  void commit(Task task, Action action, JsonNode checkpoint, boolean done,
-      String stream, long seq, Instant reviewed, JsonNode route) throws SQLException {
-    ledger.transaction(() -> {
-      Task current = task(task.id());
-      if (current.count() != task.count() || !current.state().equals("RUNNING")) return;
-      ledger.update("""
-          INSERT INTO foreground_actions(action_key,event_id,kind,step,content,citations,dependencies,
-              review_stream,review_seq,reviewed_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?)
-          """, action.key(), task.id(), action.kind(), action.index(), action.content(),
-          Json.str(action.citations()), Json.str(action.dependencies()), stream, seq, reviewed.toString());
-      ledger.update("""
-          UPDATE foreground SET committed_count=?, checkpoint=?, state=? WHERE event_id=?
-          """, task.count() + 1, Json.str(checkpoint), done ? "DONE" : "READY", task.id());
-      if (route != null) saveRoute(task.id(), route);
-    });
-  }
-
-  /** 没有专题发布器时，只读本会话已确认且不晚于问题的事实元数据。 */
-  AlphaQuestion.Input questionInput(Task task) throws SQLException {
-    var allowed = new LinkedHashMap<AlphaEvidence.Ref, AlphaQuestion.Change>();
-    boolean undetermined = false;
-    try (var query = ledger.connection().prepareStatement("""
-        SELECT e.details, length(json_extract(e.request,'$.content')), c.classification, c.fact_spans
-        FROM events e LEFT JOIN alpha_classification c USING(event_id)
-        WHERE e.chat_type=? AND e.chat_id=? AND e.path='/v2/ingest'
-          AND e.state IN ('DURABLE','PENDING')
-          AND e.rowid<=(SELECT rowid FROM events WHERE event_id=?)
-        ORDER BY e.rowid
-        """)) {
-      query.setString(1, task.chatType());
-      query.setString(2, task.chatId());
-      query.setString(3, task.id());
-      try (var rows = query.executeQuery()) {
-        while (rows.next()) {
-          String kind = rows.getString(3);
-          if (kind == null) {
-            undetermined = true;
-            continue;
-          }
-          if (kind.equals("QUESTION") || kind.equals("TASK")) continue;
-          var ref = AlphaEvidence.Ref.read(Json.parse(rows.getString(1)));
-          var spans = new ArrayList<JsonNode>();
-          Json.parse(rows.getString(4)).forEach(spans::add);
-          int codepoints = rows.getInt(2);
-          allowed.putIfAbsent(ref, new AlphaQuestion.Change(ref, rows.wasNull() ? null : codepoints,
-              List.copyOf(spans)));
-        }
-      }
-    }
-    return new AlphaQuestion.Input(null, List.copyOf(allowed.values()), Map.copyOf(allowed), undetermined);
+  /** 在调用方的步骤事务内保存动作、检查点及其下一步资格。 */
+  void commitWithinTransaction(Task task, Action action, JsonNode checkpoint, boolean done,
+      JsonNode route) throws SQLException {
+    ledger.update("""
+        INSERT INTO foreground_actions(action_key,event_id,kind,step,content,citations,dependencies,
+            review_stream,review_seq,reviewed_at)
+        VALUES (?,?,?,?,?,?,?,NULL,NULL,NULL)
+        """, action.key(), task.id(), action.kind(), action.index(), action.content(),
+        Json.str(action.citations()), Json.str(action.dependencies()));
+    ledger.update("""
+        UPDATE foreground SET committed_count=?, checkpoint=?, state=? WHERE event_id=?
+        """, task.count() + 1, Json.str(checkpoint), done ? "DONE" : "READY", task.id());
+    if (route != null) saveRoute(task.id(), route);
   }
 
   /** 保留问题生命期的增量额度，失败或重启时不能用其他记录挤掉原预留。 */

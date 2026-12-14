@@ -128,6 +128,13 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
 
     private final List<ScriptedRecallHit> extraRecallHits = new CopyOnWriteArrayList<>();
     private volatile boolean unavailable;
+    private final java.util.concurrent.atomic.AtomicInteger remainingRecallFailures =
+            new java.util.concurrent.atomic.AtomicInteger(0);
+    private volatile java.util.concurrent.CountDownLatch readBlockEntered;
+    private volatile java.util.concurrent.CountDownLatch readBlockRelease;
+    private volatile java.util.concurrent.CountDownLatch recallBlockEntered;
+    private volatile java.util.concurrent.CountDownLatch recallBlockRelease;
+    private final AtomicLong deliveredChangesMaxSeq = new AtomicLong(0);
 
     /**
      * 启动绑定到回环随机端口的阶段 3A 模拟 Memory v2 服务器。
@@ -181,6 +188,91 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
      */
     void setUnavailable(boolean unavailable) {
         this.unavailable = unavailable;
+    }
+
+    /**
+     * 设置后续若干次 {@code /v2/recall} 请求返回 HTTP 503，用于精确验证只读依赖暂时故障重试。
+     *
+     * @param count 返回 503 的连续次数
+     */
+    void failNextRecallAttempts(int count) {
+        this.remainingRecallFailures.set(Math.max(0, count));
+    }
+
+    /**
+     * 阻塞下一次 {@code /v2/read} 请求直至测试放行，用于验证慢读期间控制帧不被阻塞。
+     *
+     * @param entered 请求进入时触发的门闩
+     * @param release 放行请求的门闩
+     */
+    void blockNextRead(java.util.concurrent.CountDownLatch entered, java.util.concurrent.CountDownLatch release) {
+        this.readBlockEntered = entered;
+        this.readBlockRelease = release;
+    }
+
+    /**
+     * 阻塞下一次 {@code /v2/recall} 请求直至测试放行，用于验证慢检索期间控制帧不被阻塞。
+     *
+     * @param entered 请求进入时触发的门闩
+     * @param release 放行请求的门闩
+     */
+    void blockNextRecall(java.util.concurrent.CountDownLatch entered, java.util.concurrent.CountDownLatch release) {
+        this.recallBlockEntered = entered;
+        this.recallBlockRelease = release;
+    }
+
+    /**
+     * 模拟其他进程在 Memory 侧直接撤销指定授权并写入 {@code /v2/changes} 变更流（不经 Alpha 本地控制帧）。
+     *
+     * @param grantId 待撤销的授权 ID
+     * @return 变更流中新生成的序号
+     */
+    long revokeGrantOutOfBand(String grantId) {
+        StoredGrant g = grants.get(grantId);
+        if (g == null) {
+            throw new IllegalArgumentException("未知 grantId: " + grantId);
+        }
+        g.active = false;
+        long seq = seqGen.incrementAndGet();
+        changes.add(new ChangeItem(seq, "REVOKE", g.recordId, g.revision, grantId));
+        return seq;
+    }
+
+    /**
+     * 模拟其他进程直接在 Memory 侧撤回指定原文记录并写入 {@code /v2/changes} 变更流（不经 Alpha 本地控制帧）。
+     *
+     * @param recordId 待撤回的原文记录 ID
+     * @return 变更流中新生成的序号
+     */
+    long retractRecordOutOfBand(String recordId) {
+        StoredRecord rec = records.get(recordId);
+        if (rec == null) {
+            throw new IllegalArgumentException("未知 recordId: " + recordId);
+        }
+        rec.status = "RETRACTED";
+        rec.revision++;
+        long seq = seqGen.incrementAndGet();
+        changes.add(new ChangeItem(seq, "RETRACT", recordId, rec.revision, null));
+        return seq;
+    }
+
+    /**
+     * 等待客户端经 {@code /v2/changes} 至少读取到覆盖 {@code targetSeq} 的变更页。
+     *
+     * @param targetSeq 目标变更序号
+     * @param timeout   最大等待时长
+     * @return 是否在超时前观测到覆盖该序号的变更拉取
+     * @throws InterruptedException 等待被中断时抛出
+     */
+    boolean awaitChangesDelivered(long targetSeq, java.time.Duration timeout) throws InterruptedException {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (System.nanoTime() < deadline) {
+            if (deliveredChangesMaxSeq.get() >= targetSeq) {
+                return true;
+            }
+            Thread.sleep(50);
+        }
+        return deliveredChangesMaxSeq.get() >= targetSeq;
     }
 
     /**
@@ -410,6 +502,18 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
             sendJson(ex, 503, "{\"code\":\"UNAVAILABLE\"}");
             return;
         }
+        java.util.concurrent.CountDownLatch rEnt = this.readBlockEntered;
+        java.util.concurrent.CountDownLatch rRel = this.readBlockRelease;
+        if (rEnt != null && rRel != null) {
+            this.readBlockEntered = null;
+            this.readBlockRelease = null;
+            rEnt.countDown();
+            try {
+                rRel.await(15, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         String targetConv = req.path("context").path("conversation_id").asText("");
         String use = req.path("use").asText("CITE");
         // 按 0358280 OpenAPI 优先读取顶层 start/length，兼容 window 对象。
@@ -465,9 +569,21 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         JsonNode req = readJson(ex);
         recallRequests.add(new RecordedHttp(ex.getRequestMethod(), ex.getRequestURI().toString(),
                 ex.getRequestHeaders().getFirst("Authorization"), req));
-        if (unavailable) {
+        if (unavailable || remainingRecallFailures.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0) {
             sendJson(ex, 503, "{\"code\":\"UNAVAILABLE\"}");
             return;
+        }
+        java.util.concurrent.CountDownLatch cEnt = this.recallBlockEntered;
+        java.util.concurrent.CountDownLatch cRel = this.recallBlockRelease;
+        if (cEnt != null && cRel != null) {
+            this.recallBlockEntered = null;
+            this.recallBlockRelease = null;
+            cEnt.countDown();
+            try {
+                cRel.await(15, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
         String targetConv = req.path("context").path("conversation_id").asText("");
         String use = req.path("use").asText("CITE");
@@ -571,23 +687,26 @@ final class Stage3AMockMemoryV2Server implements AutoCloseable {
         ObjectNode resp = MAPPER.createObjectNode();
         resp.put("stream_id", streamId);
         resp.put("through", through);
-        long nextAfter = after;
+        long maxEmittedSeq = 0L;
         ArrayNode items = resp.putArray("items");
         for (ChangeItem c : changes) {
             if (c.seq() > after && c.seq() <= through) {
                 ObjectNode it = items.addObject();
+                // 严格对齐 Memory 0358280 ChangePage：变更项仅含 seq、op、record_id、revision，不含 grant_id。
                 it.put("seq", c.seq());
                 it.put("op", c.op());
                 it.put("record_id", c.recordId());
                 it.put("revision", c.revision());
-                if (c.grantId() != null) {
-                    it.put("grant_id", c.grantId());
-                }
-                nextAfter = c.seq();
+                maxEmittedSeq = Math.max(maxEmittedSeq, c.seq());
             }
         }
-        resp.put("next_after", nextAfter);
+        // 未满页时按正式接口约定 next_after=through。
+        resp.put("next_after", Math.max(after, through));
         sendJson(ex, 200, resp.toString());
+        // 仅在包含目标变更项的响应页成功写出后再通知测试线程，避免提前放行。
+        if (maxEmittedSeq > 0L) {
+            deliveredChangesMaxSeq.accumulateAndGet(maxEmittedSeq, Math::max);
+        }
     }
 
     private boolean isAuthorized(StoredRecord rec, String targetConv, String use) {

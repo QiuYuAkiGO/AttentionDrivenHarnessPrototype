@@ -20,6 +20,29 @@ final class AlphaQuestionMemory {
   /** Memory 不能证明取证有效，调用方应留下待重试状态。 */
   static final class Unavailable extends Exception {}
 
+  private long deadline;
+
+  /** 一个工具请求的多批读取共享三十秒，预留底层单次 HTTP 的两秒上限。 */
+  void beginRequest() { deadline = System.nanoTime() + 30_000_000_000L; }
+
+  /** 退避一秒后仍有时间完成一次物理读取才允许重试。 */
+  boolean canRetry() { return deadline - System.nanoTime() >= 3_000_000_000L; }
+
+  /** 超时后不再向服务发出新的读取。 */
+  private void checkTime() throws Unavailable {
+    if (deadline != 0 && deadline - System.nanoTime() < 2_000_000_000L) throw new Unavailable();
+  }
+
+  private final Set<AlphaEvidence.Ref> requested = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+  /** 返回本轮已开始读取的来源和页面，包括仍在等待服务回复的批次。 */
+  boolean dependsOn(String id, long revision, boolean exact) {
+    for (var ref:requested) {
+      if (ref.id().equals(id) && (exact ? ref.revision()==revision : ref.revision()<=revision)) return true;
+    }
+    return false;
+  }
+
   private final AlphaMemory memory;
   private final String stream;
   private final ObjectNode context;
@@ -58,11 +81,13 @@ final class AlphaQuestionMemory {
   Map<AlphaEvidence.Ref, JsonNode> read(List<AlphaEvidence.Ref> refs, Use use, boolean exact,
       int start, int length) throws InterruptedException, Unavailable {
     if (refs.isEmpty()) return Map.of();
+    checkTime();
     reserve(switch (use) {
       case PAGE -> pageCalls;
       case SOURCE -> sourceCalls;
       case DELTA -> deltaCalls;
     }, Integer.MAX_VALUE);
+    requested.addAll(refs);
     var targets = exact ? refs.stream().map(AlphaEvidence.Ref::json).toList()
         : refs.stream().map(AlphaEvidence.Ref::id).distinct().map(id -> Json.obj("record_id", id)).toList();
     var reply = memory.read(Json.obj("context", context, "kind", "HISTORY", "use", "CITE",
@@ -85,6 +110,7 @@ final class AlphaQuestionMemory {
 
   /** 查询局部缺口，最多五次实际 HTTP 调用。 */
   JsonNode recall(String query) throws InterruptedException, Unavailable {
+    checkTime();
     if (!reserve(recallCalls, Math.max(0, 5 - prior.path("recall_calls").asInt())))
       return Json.M.createArrayNode();
     var reply = memory.recall(Json.obj("context", context, "kind", "HISTORY", "use", "CITE",

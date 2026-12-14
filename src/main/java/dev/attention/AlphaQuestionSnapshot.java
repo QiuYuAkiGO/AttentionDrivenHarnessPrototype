@@ -65,7 +65,7 @@ final class AlphaQuestionSnapshot implements AlphaQuestionState {
         LEFT JOIN events e ON e.path='/v2/ingest' AND e.state='DURABLE'
           AND json_extract(e.details,'$.record_id')=c.record_id
           AND json_extract(e.details,'$.revision')=c.record_rev
-        LEFT JOIN alpha_classification original ON original.event_id=e.event_id
+        LEFT JOIN alpha_classification original ON original.event_id=coalesce(e.event_id,c.event_key)
         WHERE c.scope_key=? AND i.inbound_seq<=?
         ORDER BY c.seq
         """)) {
@@ -110,12 +110,19 @@ final class AlphaQuestionSnapshot implements AlphaQuestionState {
   private boolean pendingClassification(String scope, long inbound) throws SQLException {
     try (var query = ledger.connection().prepareStatement("""
         SELECT 1 FROM wiki_inbound
-        WHERE scope_key=? AND inbound_seq<=? AND consumed=0 LIMIT 1
+        WHERE scope_key=? AND inbound_seq<? AND consumed=0 LIMIT 1
         """)) {
       query.setString(1, scope);
       query.setLong(2, inbound);
       try (var rows = query.executeQuery()) { return rows.next(); }
     }
+  }
+
+  /** 整理只能继承本批开始时的活动代，禁止回退到已被替换的旧页面。 */
+  AlphaQuestionTopics.Generation baseline(AlphaDreaming.Frozen frozen, String conversation) throws SQLException {
+    if (frozen.baseGeneration()==null) return null;
+    var base=published(frozen.scopeKey(),conversation,frozen.throughSeq());
+    return base!=null && frozen.baseGeneration().equals(base.generation().id()) ? base.generation() : null;
   }
 
   /** 只沿活动指针向前找已发布且在问题水位内的完整代。 */

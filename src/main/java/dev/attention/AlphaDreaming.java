@@ -136,13 +136,54 @@ final class AlphaDreaming {
     acceptedNanos.putIfAbsent(arrivalKey(scope, key), System.nanoTime());
   }
 
+  /**
+   * 从受信渠道校验并冻结的撤权路径读取授权键，未决请求尚无回执可用。
+   * @param path 账本中的控制路径
+   * @return 被撤销的授权键，其他操作返回空值
+   */
+  private static String revokedGrant(String path) {
+    String prefix = AlphaControl.GRANTS + "/";
+    String suffix = "/revoke";
+    return path.startsWith(prefix) && path.endsWith(suffix) && path.length() > prefix.length() + suffix.length()
+        ? path.substring(prefix.length(), path.length() - suffix.length()) : null;
+  }
+
+  /**
+   * 在持久回执或启动重放事务中补齐撤权变更，保留首次入站次序及已有消费状态。
+   * @param key 撤权事件键
+   * @param grantId 路径中的授权键
+   * @param grant 原始授权的目标受众和来源修订
+   * @throws SQLException 无法确认入站登记时保留映射，交由账本回滚
+   */
+  private void confirmRevoke(String key, String grantId, Grant grant) throws SQLException {
+    // 旧进程可能只保存了待对账命令，补行时也必须沿用其最初的入站序号。
+    try (var sql = ledger.connection().prepareStatement("""
+        INSERT INTO wiki_inbound
+          (scope_key,event_key,inbound_seq,kind,arrived_at,record_id,record_rev,target_id,target_rev,ready)
+        SELECT ?,event_key,global_seq,'INVALIDATION',CAST(unixepoch(received_at,'subsec')*1000 AS INTEGER),
+               ?,?,?,?,1 FROM alpha_inbound WHERE event_key=?
+        ON CONFLICT(scope_key,event_key) DO UPDATE SET
+          record_id=excluded.record_id, record_rev=excluded.record_rev,
+          target_id=excluded.target_id, target_rev=excluded.target_rev, ready=1
+        """)) {
+      sql.setString(1, grant.scope());
+      sql.setString(2, grant.recordId());
+      sql.setLong(3, grant.revision());
+      sql.setString(4, grant.recordId());
+      sql.setLong(5, grant.revision());
+      sql.setString(6, key);
+      if (sql.executeUpdate() != 1) throw new SQLException("撤权事件缺少入站次序");
+    }
+    ledger.update("DELETE FROM wiki_grant WHERE grant_id=?", grantId);
+  }
+
   /** 首次接受控制命令时登记其影响的受众与变更类型。 */
   void onControlAccepted(AlphaControl control) throws SQLException {
     Long inbound = ledger.inboundSeq(control.key());
     if (inbound == null) return;
     String path = control.path();
-    if (path.startsWith(AlphaControl.GRANTS) && path.endsWith("/revoke")) {
-      String grantId = control.request().path("grant_id").asText();
+    String grantId = revokedGrant(path);
+    if (grantId != null) {
       var grant = grant(grantId);
       if (grant == null) return;
       enqueue(grant.scope(), control.key(), inbound, "INVALIDATION", null);
@@ -217,16 +258,10 @@ final class AlphaDreaming {
       }
       return;
     }
-    if (path.startsWith(AlphaControl.GRANTS) && path.endsWith("/revoke")) {
-      String grantId = path.substring(AlphaControl.GRANTS.length() + 1,
-          path.length() - "/revoke".length());
+    String grantId = revokedGrant(path);
+    if (grantId != null) {
       var grant = grant(grantId);
-      if (grant == null) return;
-      ledger.update("""
-          UPDATE wiki_inbound SET target_id=?, target_rev=?, ready=1
-           WHERE scope_key=? AND event_key=?
-          """, grant.recordId(), grant.revision(), grant.scope(), entry.key());
-      ledger.update("DELETE FROM wiki_grant WHERE grant_id=?", grantId);
+      if (grant != null) confirmRevoke(entry.key(), grantId, grant);
     }
   }
 
@@ -245,10 +280,9 @@ final class AlphaDreaming {
     }
   }
 
-  /** 是否仍有未撤销的真实模型调用；已取消的迟到结果不再占用前台槽。 */
-  boolean wireBusy() {
-    Job job = current;
-    return job != null && !job.stale && job.future != null && !job.future.isDone();
+  /** 后台结果尚未由会话线程消费时仍持有槽，避免分析完成与组页启动之间被重复分配。 */
+  boolean ownsSlot() {
+    return current != null && !current.stale;
   }
 
   /** 由会话线程推进提交器、后台任务与空闲调度。 */
@@ -261,6 +295,8 @@ final class AlphaDreaming {
       }
     } else {
       idleKnown = false;
+      // 交还模型槽后即使后台结果刚好就绪，也不允许它继续组页或发布。
+      if (ownsSlot()) preempt();
     }
     advance();
     if (current == null && foregroundIdle) schedule();
@@ -354,7 +390,8 @@ final class AlphaDreaming {
       try {
         raw = job.future.get();
       } catch (java.util.concurrent.ExecutionException | java.util.concurrent.CancellationException e) {
-        if (!job.stale) fail(job, "MODEL_FAILURE", e.toString());
+        if (!job.stale) fail(job, e.getCause() instanceof AlphaToolDream.Rejected
+            ? "MODEL_REJECTED" : "MODEL_FAILURE", e.toString());
         else current = null;
         return;
       }
@@ -370,8 +407,7 @@ final class AlphaDreaming {
           return;
         }
         job.phase = "organize";
-        job.future = model.submit("dream_organize", context(job.frozen),
-            organizeInput(job));
+        job.future = submitDream(job,true);
         return;
       }
       if (job.phase.equals("organize")) {
@@ -463,7 +499,48 @@ final class AlphaDreaming {
       return;
     }
     job.phase = "analyze";
-    job.future = model.submit("dream_analyze", context(frozen), materialInput(job));
+    job.future = submitDream(job,false);
+  }
+
+  /** 在唯一写线程准备可见材料，后台模型不访问数据库和发布指针。 */
+  private java.util.concurrent.Future<String> submitDream(Job job, boolean organize) throws SQLException, InterruptedException {
+    var input=Json.obj("as_of",job.frozen.occurredAt(),"timezone",java.time.ZoneId.systemDefault().getId());
+    var sources=input.putArray("batch_sources");
+    for (var ref:job.liveRefs) {
+      var meta=AlphaToolSources.metadata(ledger,ref);
+      if (meta==null) {
+        fail(job,"MISSING_SOURCE","无法核验本批原文身份");
+        return null;
+      }
+      sources.add(meta.put("text",job.materials.get(ref)));
+    }
+    if (organize) {
+      input.set("notes",job.notes.path("notes"));
+      var pages=input.putArray("existing_pages");
+      var base=new AlphaQuestionSnapshot(config,ledger,stream).baseline(job.frozen,
+          audience(job.frozen.scopeKey()).conversation());
+      if (base!=null) {
+        var reader=new AlphaQuestionMemory(memory,stream,context(job.frozen),job.frozen.occurredAt(),
+            0,config.recallProfile(),null);
+        reader.beginRequest();
+        var approved=Set.copyOf(job.liveRefs);
+        var topics=new AlphaQuestionTopics(base,reader,approved);
+        try {
+          for (var entry:topics.index()) {
+            var page=base.files().path(entry.path("name").asText()).path("page");
+            boolean valid=page.hasNonNull("facts");
+            for (var fact:page.path("facts"))
+              valid &= approved.containsAll(AlphaQuestionTopics.references(fact.path("refs")));
+            if (valid) pages.add(page);
+          }
+        } catch (AlphaQuestionMemory.Unavailable e) {
+          fail(job,"READ_FAILED","existing_pages");
+          return null;
+        }
+      }
+    }
+    var dream=new AlphaToolDream(job.liveRefs);
+    return model.submit(()->dream.run(model,organize,input));
   }
 
   /** 解析分析笔记并进入整理阶段；无效笔记不得自证为来源。 */
@@ -956,6 +1033,7 @@ final class AlphaDreaming {
             UPDATE wiki_change SET consumed_gen=?
              WHERE scope_key=? AND seq<=? AND consumed_gen IS NULL
             """, frozen.generationId(), frozen.scopeKey(), frozen.throughSeq());
+        ledger.update("DELETE FROM wiki_retry WHERE scope_key=?", frozen.scopeKey());
         ledger.update("UPDATE wiki_generation SET state='ACTIVE' WHERE generation_id=?",
             frozen.generationId());
       });
@@ -992,6 +1070,7 @@ final class AlphaDreaming {
             UPDATE wiki_change SET consumed_gen=?
              WHERE scope_key=? AND seq<=? AND consumed_gen IS NULL
             """, frozen.generationId(), frozen.scopeKey(), frozen.throughSeq());
+        ledger.update("DELETE FROM wiki_retry WHERE scope_key=?", frozen.scopeKey());
         ledger.update("UPDATE wiki_generation SET state='ACTIVE' WHERE generation_id=?",
             frozen.generationId());
       });
@@ -1013,20 +1092,44 @@ final class AlphaDreaming {
   private void fail(Job job, String reason, String detail) throws SQLException {
     Frozen frozen = job == null ? null : job.frozen;
     if (frozen != null) {
-      ledger.update("UPDATE wiki_generation SET state='ABANDONED', detail=? WHERE generation_id=?",
-          detail, frozen.generationId());
-      ledger.update("INSERT INTO wiki_reject VALUES (?,?,?,?,?)",
-          frozen.scopeKey(), frozen.generationId(), reason, detail, System.currentTimeMillis());
+      String scope = frozen.scopeKey();
+      int count = Math.min(3, failures.getOrDefault(scope, 0) + 1);
+      long now = System.currentTimeMillis();
+      Long deadline = count == 3 ? null : "MODEL_REJECTED".equals(reason)
+          ? Long.MAX_VALUE : now + (count == 1 ? 30_000L : 120_000L);
+      // 失败代、拒绝原因和下一次资格一起落盘，避免崩溃后丢掉退避或重复扣次。
+      ledger.transaction(() -> {
+        ledger.update("UPDATE wiki_generation SET state='ABANDONED', detail=? WHERE generation_id=?",
+            detail, frozen.generationId());
+        ledger.update("INSERT INTO wiki_reject VALUES (?,?,?,?,?)",
+            scope, frozen.generationId(), reason, detail, now);
+        ledger.update("""
+            INSERT INTO wiki_retry(scope_key,failures,retry_at_ms) VALUES (?,?,?)
+            ON CONFLICT(scope_key) DO UPDATE SET failures=excluded.failures,retry_at_ms=excluded.retry_at_ms
+            """, scope, count, deadline);
+      });
+      restoreRetry(scope, count, deadline);
       System.err.println(Json.str(Json.obj("level", "WARN", "code", "WIKI_REJECT",
-          "reason", reason, "generation_id", frozen.generationId(),
-          "scope_key", frozen.scopeKey(), "detail", detail)));
-      int count = failures.merge(frozen.scopeKey(), 1, Integer::sum);
-      long delayNanos = Math.min(Duration.ofMinutes(1).toNanos(),
-          1_000_000_000L << Math.min(count, 6));
-      retryAfterNanos.put(frozen.scopeKey(), System.nanoTime() + delayNanos);
-      workerState.put(frozen.scopeKey(), "BACKOFF");
+          "reason", reason, "generation_id", frozen.generationId(), "scope_key", scope,
+          "failures", count, "retry_at_ms", deadline)));
     }
     current = null;
+  }
+
+  /**
+   * 将剩余退避期换算为进程内单调时钟，重启前已经等待的时间计入期限。
+   * @param scope 目标受众
+   * @param count 连续失败次数
+   * @param deadline 下次可执行的时间戳，空值表示已停止自动重试
+   */
+  private void restoreRetry(String scope, int count, Long deadline) {
+    failures.put(scope, count);
+    // 兼容旧库对第三次失败才允许空值的约束，明确拒绝用最大值表示无下一次尝试。
+    boolean stopped = deadline == null || deadline == Long.MAX_VALUE;
+    long remaining = stopped ? 0 : Math.max(0, deadline - System.currentTimeMillis());
+    retryAfterNanos.put(scope, stopped ? Long.MAX_VALUE :
+        System.nanoTime() + Duration.ofMillis(remaining).toNanos());
+    workerState.put(scope, remaining > 0 ? "BACKOFF" : "WAITING");
   }
 
   /** 计算批次可引用的最新来源：同记录后到的修订或撤权覆盖先前来源。 */
@@ -1371,7 +1474,7 @@ final class AlphaDreaming {
       }
       Long retry = retryAfterNanos.get(scope);
       if (retry != null && now < retry) {
-        workerState.put(scope, "BACKOFF");
+        workerState.put(scope, retry == Long.MAX_VALUE ? "WAITING" : "BACKOFF");
         continue;
       }
       workerState.put(scope, pendingChanges(scope).isEmpty() ? "IDLE" : "WAITING");
@@ -1455,23 +1558,18 @@ final class AlphaDreaming {
         if (ready(details)) fillCorrection(scope, event.key(), kind, details);
         continue;
       }
-      if (path.startsWith(AlphaControl.GRANTS) && path.endsWith("/revoke")) {
-        String grantId = details.path("grant_id").asText();
-        var grant = grant(grantId);
+      String revoked = revokedGrant(path);
+      if (revoked != null) {
+        var grant = grant(revoked);
         if (grant == null) continue;
-        ledger.update("""
-            INSERT OR IGNORE INTO wiki_inbound
-              (scope_key,event_key,inbound_seq,kind,arrived_at,codepoints,ready,consumed)
-            VALUES (?,?,?,?,?,?,?,0)
-            """, grant.scope(), event.key(), inbound, "INVALIDATION", arrived, null,
-            durable ? 1 : 0);
         if (durable) {
+          ledger.transaction(() -> confirmRevoke(event.key(), revoked, grant));
+        } else {
           ledger.update("""
-              UPDATE wiki_inbound SET record_id=?,record_rev=?,target_id=?,target_rev=?,ready=1
-               WHERE scope_key=? AND event_key=?
-              """, grant.recordId(), grant.revision(), grant.recordId(), grant.revision(),
-              grant.scope(), event.key());
-          ledger.update("DELETE FROM wiki_grant WHERE grant_id=?", grantId);
+              INSERT OR IGNORE INTO wiki_inbound
+                (scope_key,event_key,inbound_seq,kind,arrived_at,ready,consumed)
+              VALUES (?,?,?,'INVALIDATION',?,0,0)
+              """, grant.scope(), event.key(), inbound, arrived);
         }
         continue;
       }
@@ -1496,6 +1594,15 @@ final class AlphaDreaming {
             ledger.update("INSERT OR REPLACE INTO wiki_grant VALUES (?,?,?,?)",
                 grantId, scope, record, revision);
         }
+      }
+    }
+    // 首个 wiki_status 可以在第一次调度前到达，因此必须在 ready 前恢复。
+    try (var sql = ledger.connection().createStatement();
+         var rows = sql.executeQuery("SELECT scope_key,failures,retry_at_ms FROM wiki_retry")) {
+      while (rows.next()) {
+        long at = rows.getLong(3);
+        Long deadline = rows.wasNull() ? null : at;
+        restoreRetry(rows.getString(1), rows.getInt(2), deadline);
       }
     }
     resumeGenerations();
