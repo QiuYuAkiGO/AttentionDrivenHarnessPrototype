@@ -4,6 +4,8 @@
 
 ## 启动本次原型
 
+VRlite 接入请看[无头 Actor 与角色 API 草案联调](docs/vrlite.md)。独立的 `vrlite` 子命令不改变 Alpha 的默认适配器。
+
 克隆后使用 JDK 21 构建。初次运行可用 `--provider mock` 在本地体验。使用云模型时，复制 [config.example.properties](config.example.properties) 为 `attention.local.properties`，设置 `ATTENTION_KEY_FILE` 指向自己的密钥文件。
 
 ```powershell

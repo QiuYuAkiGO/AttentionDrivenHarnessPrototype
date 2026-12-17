@@ -21,6 +21,8 @@ public final class Main {
           """
 Attention Harness · Java 21
 alpha    --config FILE
+vrlite   --actor EXE --identity-dir DIR [--chat TEXT] [--grab PROP] (invite via stdin)
+vrlite   --bridge EXE [--grab PROP | --chat TEXT | --status ACTION_ID]
 serve    [--port 8765] [--provider mock|cloud] [--config FILE] [--profile serial|production|demo]
 replay   [--case ID] [--mode both|boundary|interrupt] [--out DIR]
          [--recording trace.jsonl] [--provider mock|cloud] [--config FILE]
@@ -42,7 +44,12 @@ Legacy experiments: --profile production or --profile demo, with --mode or --par
     for (int i = 1; i < args.length; i += 2) {
       if (!args[i].startsWith("--") || i + 1 == args.length)
         throw new IllegalArgumentException("参数须为 --名称 值");
-      opts.put(args[i].substring(2), args[i + 1]);
+      if (opts.put(args[i].substring(2), args[i + 1]) != null && args[0].equals("vrlite"))
+        throw new IllegalArgumentException("重复的 VRlite 参数");
+    }
+    if (args[0].equals("vrlite")) {
+      Vrlite.run(opts);
+      return;
     }
     String cmd = args[0], provider = opts.getOrDefault("provider", "mock");
     String defaultProfile = "serial";
