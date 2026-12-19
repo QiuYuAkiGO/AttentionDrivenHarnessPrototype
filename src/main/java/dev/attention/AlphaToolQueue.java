@@ -287,7 +287,7 @@ final class AlphaToolQueue {
     final AlphaEvidence.Ref source;
     final String analysisKey;
     Future<AlphaModel.ToolReply> future;
-    long started, retryAfter;
+    long started, retryAfter, modelDeadline;
     int errors, retries;
     SQLException databaseFailure;
     AlphaToolReads reads;
@@ -438,12 +438,19 @@ final class AlphaToolQueue {
         else if (++errors>=3) return fail("MODEL_OUTPUT_INVALID");
       }
       if (future!=null) {
-        if (!future.isDone()) return false;
-        settle();
         AlphaModel.ToolReply reply;
-        try { reply=future.get(); }
-        catch (ExecutionException e) { throw new IllegalStateException("模型工作线程失败",e.getCause()); }
+        // 排队、调度和取消也计入时限，截止后即使工作线程刚刚完成也不能提交。
+        if (modelDeadline - System.nanoTime() <= 0) {
+          future.cancel(true);
+          reply = new AlphaModel.ToolReply(null, 408);
+        } else {
+          if (!future.isDone()) return false;
+          try { reply=future.get(); }
+          catch (ExecutionException e) { throw new IllegalStateException("模型工作线程失败",e.getCause()); }
+        }
+        settle();
         future=null;
+        if (route.path(key("ms")).asLong() >= 180000) return fail("STEP_BUDGET_EXHAUSTED");
         if (reply.status()!=200) {
           boolean temporary = reply.status()>=500 || reply.status()==408 || reply.status()==429;
           if (temporary && retries++==0) {
@@ -477,6 +484,7 @@ final class AlphaToolQueue {
       store.saveRoute(task.id(),route);
       var request=dialog.request();
       started=System.nanoTime();
+      modelDeadline=started+TimeUnit.MILLISECONDS.toNanos(timeout);
       future=model.submit(()->model.toolRequest(request,timeout));
       return false;
     }

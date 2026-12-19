@@ -49,9 +49,11 @@ class AlphaStage3B3FreezeAndPreemptTest {
                                     ts, ts, "即将撤回的事实#" + i, null)),
                             TIMEOUT);
                     recordIds.add(ack.path("record_id").asText());
-                    pollProgress(harness, ack.path("event_id").asText(),
-                            n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(10));
+                    awaitAnalysis(harness, ack.path("event_id").asText());
                 }
+                var facts = pollWikiStatus(harness, "group", ALLOWED_GROUP_ID,
+                        n -> n.path("pending_count").asInt() == 16, Duration.ofSeconds(5));
+                assertEquals(16, facts.path("pending_count").asInt(), facts::toString);
                 for (int i = 0; i < recordIds.size(); i++) {
                     JsonNode corr = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                             correctNode("group", ALLOWED_GROUP_ID, "100001", "cmd-b3-ret-" + (i + 1),
@@ -88,8 +90,8 @@ class AlphaStage3B3FreezeAndPreemptTest {
             CountDownLatch dreamEntered = new CountDownLatch(1);
             CountDownLatch dreamRelease = new CountDownLatch(1);
             cloud.holdFirstOperation("dream_analyze", dreamEntered, dreamRelease);
-            // 后续即使恢复整理，第一次 dream_organize 故意返回空 pages，核验有有效事实时不得接受。
-            cloud.enqueueRawResponse("dream_organize", "{\"pages\":[]}");
+            // 重排后持续返回空 pages，直到耗尽本轮纠错次数。
+            cloud.setHandler("dream_organize", ignored -> "{\"pages\":[]}");
 
             Path modelCfg = writeCloudModelConfig(tempDir, cloud.url());
             Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
@@ -112,19 +114,22 @@ class AlphaStage3B3FreezeAndPreemptTest {
                 assertEquals("DONE", fgDone.path("state").asText(),
                         "前台消息应立即取消并抢占在途后台调用、在 60 秒桩挂起窗口内 8 秒完成");
                 // 放行被取消的旧回调后，核验被取消的旧代不得提交任何候选，且空 pages 不得伪造 EMPTY。
-                String cancelledGenId = extractFirstDreamGenerationId(cloud);
+                String cancelledGenId = cancelledGeneration(tempDir);
                 dreamRelease.countDown();
-                Thread.sleep(600);
-                if (!cancelledGenId.isBlank()) {
-                    assertTrue(mem.candidateRequests().stream()
-                                    .noneMatch(r -> r.body().path("event_id").asText("").contains(cancelledGenId)),
-                            "被取消的旧代(" + cancelledGenId + ")迟到回调绝不得提交候选");
-                }
-                JsonNode st = harness.sendAndReadJson(wikiStatusJson("group", ALLOWED_GROUP_ID), TIMEOUT);
-                assertNotEquals("EMPTY", st.path("state").asText(), "仍有有效事实时返回空 pages 绝不得发布 EMPTY");
+                JsonNode st = pollWikiStatus(harness, "group", ALLOWED_GROUP_ID,
+                        n -> cloud.callsFor("dream_organize").size() >= 3
+                                && "BACKOFF".equals(n.path("worker_state").asText()), Duration.ofSeconds(12));
+                assertEquals(3, cloud.callsFor("dream_organize").size());
+                assertEquals("BACKOFF", st.path("worker_state").asText());
+                assertEquals("ABSENT", st.path("state").asText());
+                assertEquals(32, st.get("pending_count").asInt());
+                assertEquals(0, st.get("fact_watermark").asInt());
+                assertTrue(mem.candidateRequests().isEmpty(), "被取消的旧代 " + cancelledGenId + " 和空页均不得提交候选");
 
                 harness.closeStdin();
                 assertEquals(0, harness.waitForExit(TIMEOUT));
+            } finally {
+                dreamRelease.countDown();
             }
         }
     }
@@ -170,10 +175,10 @@ class AlphaStage3B3FreezeAndPreemptTest {
 
                 // 前台完成后再放行被取消的旧后台请求，仅断言被取消的旧 generation_id 不得提交任何候选
                 // （前台结束后空闲重排产生的新代使用新 generation_id，属正常发布）。
-                String cancelledGenId = extractFirstDreamGenerationId(cloud);
+                String cancelledGenId = cancelledGeneration(tempDir);
                 dreamRelease.countDown();
                 Thread.sleep(500);
-                assertFalse(cancelledGenId.isBlank(), "首个 dream_analyze 请求应携带可识别的 generation_id");
+                assertFalse(cancelledGenId.isBlank(), "被取消代须在账本中持久标记");
                 assertTrue(mem.candidateRequests().stream()
                                 .noneMatch(r -> r.body().path("event_id").asText("").contains(cancelledGenId)),
                         "被取消的旧代(" + cancelledGenId + ")迟到回包不得触发任何 /v2/candidates 提交");
@@ -186,25 +191,15 @@ class AlphaStage3B3FreezeAndPreemptTest {
         }
     }
 
-    /**
-     * 从首个 {@code dream_analyze} 模型请求的协议载荷中提取被取消代的 {@code generation_id}。
-     *
-     * @param cloud 模拟云端模型桩
-     * @return 首个 {@code dream_analyze} 的 {@code generation_id}（若缺失则返回空串）
-     */
-    private static String extractFirstDreamGenerationId(Stage3BMockCloudServer cloud) {
-        List<Stage3BMockCloudServer.RecordedModelCall> dreams = cloud.callsFor("dream_analyze");
-        if (dreams.isEmpty()) {
-            return "";
+    /** 代号属于宿主，使用只读连接核对被撤销的发布资格，不把代号传给模型。 */
+    private static String cancelledGeneration(Path dir) throws java.sql.SQLException {
+        var db = dir.resolve("state/alpha.sqlite").toUri();
+        try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + db + "?mode=ro");
+             var sql = connection.createStatement();
+             var rows = sql.executeQuery("SELECT generation_id FROM wiki_generation "
+                     + "WHERE state='ABANDONED' AND detail='PREEMPTED' ORDER BY created_at LIMIT 1")) {
+            assertTrue(rows.next(), "前台抢占必须撤销旧代");
+            return rows.getString(1);
         }
-        JsonNode payload = dreams.get(0).payload();
-        String gid = payload.path("input").path("generation_id").asText("");
-        if (gid.isBlank()) {
-            gid = payload.path("generation_id").asText("");
-        }
-        if (gid.isBlank()) {
-            gid = payload.path("input").path("generationId").asText("");
-        }
-        return gid;
     }
 }

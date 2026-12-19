@@ -57,8 +57,7 @@ class AlphaStage3B7LongMixedSpanWindowTest {
                         receiveNode("group", ALLOWED_GROUP_ID, "100001", "m-b7-long-mixed",
                                 "2026-12-07T08:00:00Z", "2026-12-07T08:00:01Z", fullText, null)),
                         TIMEOUT);
-                pollProgress(harness, mixedAck.path("event_id").asText(),
-                        n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(12));
+                awaitAnalysis(harness, mixedAck.get("event_id").asText());
                 sendFactBatch(harness, "group", ALLOWED_GROUP_ID, "100001", "b7-pad", 31, 5);
 
                 JsonNode pub = pollWikiStatus(harness, "group", ALLOWED_GROUP_ID,
@@ -66,7 +65,7 @@ class AlphaStage3B7LongMixedSpanWindowTest {
                 assertEquals("PUBLISHED", pub.path("state").asText(), "超长单区间 MIXED 分窗拼接后应成功发布");
 
                 // 核验发往 dream_analyze 的材料完整包含首尾标记且绝不含问句前缀。
-                List<Stage3BMockCloudServer.RecordedModelCall> analyzes = cloud.callsFor("dream_analyze");
+                List<AlphaMcpMockCloudServer.CapturedRequest> analyzes = cloud.callsFor("dream_analyze");
                 assertFalse(analyzes.isEmpty());
                 String analyzeBody = analyzes.get(0).rawBody();
                 assertTrue(analyzeBody.contains(head) && analyzeBody.contains(tail),
@@ -126,8 +125,7 @@ class AlphaStage3B7LongMixedSpanWindowTest {
                         receiveNode("group", ALLOWED_GROUP_ID, "100001", "m-b7-short-mixed",
                                 "2026-12-07T08:10:00Z", "2026-12-07T08:10:01Z", fullText, null)),
                         TIMEOUT);
-                pollProgress(harness, mixedAck.path("event_id").asText(),
-                        n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(12));
+                awaitAnalysis(harness, mixedAck.get("event_id").asText());
                 sendFactBatch(harness, "group", ALLOWED_GROUP_ID, "100001", "b7-spad", 31, 60);
 
                 // 等待后台尝试构建并触发短读保护。

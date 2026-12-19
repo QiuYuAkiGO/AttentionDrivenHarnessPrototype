@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -201,6 +200,10 @@ class AlphaMasterLegacyLedgerRecoveryTest {
             Path configPath,
             Path workingDirectory,
             Map<String, String> envOverrides) throws Exception {
+        // 旧版不认识新版的必填协议键。升级时复用账本，分别使用各自版本的配置。
+        var legacyLines = Files.readAllLines(configPath).stream()
+                .filter(line -> !line.startsWith("interactionProtocol=")).toList();
+        configPath = Files.write(workingDirectory.resolve("legacy.properties"), legacyLines);
         String legacyJar = System.getProperty("alpha.legacy.jar");
         if (legacyJar != null && !legacyJar.isBlank()) {
             return AlphaProcessHarness.startExplicit(legacyJar, true, configPath, workingDirectory, envOverrides);
@@ -235,11 +238,14 @@ class AlphaMasterLegacyLedgerRecoveryTest {
             Files.createDirectories(classesDir);
 
             // 将历史提交的 src/main 导出到独立目录后用当前 JDK 编译。
-            ProcessBuilder export = new ProcessBuilder(
-                    "sh", "-c", "git archive " + LEGACY_COMMIT + " src/main | tar -x -C \"" + srcDir.toAbsolutePath() + "\"");
-            export.directory(repoRoot.toFile());
-            export.inheritIO();
-            assertEquals(0, export.start().waitFor(), "导出历史提交 " + LEGACY_COMMIT + " 失败");
+            Path archive = baseDir.resolve("baseline.zip");
+            Process export = new ProcessBuilder("git", "archive", "--format=zip",
+                    "--output=" + archive, LEGACY_COMMIT, "src/main").inheritIO().start();
+            assertEquals(0, export.waitFor(), "导出历史提交 " + LEGACY_COMMIT + " 失败");
+            String jar = Path.of(System.getProperty("java.home"), "bin", "jar").toString();
+            Process extract = new ProcessBuilder(jar, "xf", archive.toString())
+                    .directory(srcDir.toFile()).inheritIO().start();
+            assertEquals(0, extract.waitFor(), "解压历史基线失败");
 
             List<String> javaFiles;
             try (Stream<Path> walk = Files.walk(srcDir.resolve("src/main/java"))) {
@@ -266,7 +272,8 @@ class AlphaMasterLegacyLedgerRecoveryTest {
             Files.writeString(marker, LEGACY_COMMIT);
         }
 
-        cachedLegacyClasspath = classesDir.toAbsolutePath() + File.pathSeparator + depClasspath;
+        cachedLegacyClasspath = classesDir.toAbsolutePath() + File.pathSeparator
+                + srcDir.resolve("src/main/resources") + File.pathSeparator + depClasspath;
         return cachedLegacyClasspath;
     }
 }

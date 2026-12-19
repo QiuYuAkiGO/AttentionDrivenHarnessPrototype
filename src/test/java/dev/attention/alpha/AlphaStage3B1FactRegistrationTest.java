@@ -56,8 +56,7 @@ class AlphaStage3B1FactRegistrationTest {
                         receiveNode("group", ALLOWED_GROUP_ID, "100001", "m-b1-f1",
                                 "2026-12-07T08:00:00Z", "2026-12-07T08:00:01Z", "仓库在西区二号门", null)),
                         TIMEOUT);
-                pollProgress(harness, fAck.path("event_id").asText(),
-                        n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(10));
+                awaitAnalysis(harness, fAck.path("event_id").asText());
                 harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         receiveNode("group", ALLOWED_GROUP_ID, "100001", "m-b1-f1",
                                 "2026-12-07T08:00:00Z", "2026-12-07T08:00:01Z", "仓库在西区二号门", null)),
@@ -68,7 +67,11 @@ class AlphaStage3B1FactRegistrationTest {
                         receiveNode("group", ALLOWED_GROUP_ID, "100002", "m-b1-m1",
                                 "2026-12-07T08:00:10Z", "2026-12-07T08:00:11Z", "钥匙放在前台，今晚谁值班？", null)),
                         TIMEOUT).path("event_id").asText();
-                pollProgress(harness, mixedEv, n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(10));
+                awaitAnalysis(harness, mixedEv);
+
+                var before = pollWikiStatus(harness, "group", ALLOWED_GROUP_ID,
+                        n -> n.path("pending_count").asInt() == 2, Duration.ofSeconds(5));
+                assertEquals(2, before.get("pending_count").intValue(), "原文去重和混合事实须先完成登记");
 
                 // 3. 来源 REPLACE 修订与私聊跨会话 CITE 授权均影响目标群待整理队列。
                 assertEquals("DURABLE", harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
@@ -76,10 +79,12 @@ class AlphaStage3B1FactRegistrationTest {
                                 fAck.path("record_id").asText(), 1L, "REPLACE", "仓库改在西区三号门", "门牌更新")),
                         TIMEOUT).path("state").asText());
 
-                String privRec = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                JsonNode privateAck = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         receiveNode("private", ALLOWED_PRIVATE_PEER_ID, ALLOWED_PRIVATE_PEER_ID, "m-b1-priv",
                                 "2026-12-07T08:00:20Z", "2026-12-07T08:00:21Z", "私聊备忘：备用发电机满油", null)),
-                        TIMEOUT).path("record_id").asText();
+                        TIMEOUT);
+                awaitAnalysis(harness, privateAck.get("event_id").asText());
+                String privRec = privateAck.get("record_id").asText();
                 assertEquals("DURABLE", harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         grantNode("cmd-b1-grant", privRec, 1L, groupConversationId(ALLOWED_GROUP_ID),
                                 "CITE", "同步至群", "2026-12-07T08:00:25Z")),
@@ -120,7 +125,7 @@ class AlphaStage3B1FactRegistrationTest {
                         receiveNode("group", ALLOWED_GROUP_ID, "100001", "m-b1-q1",
                                 "2026-12-07T08:10:00Z", "2026-12-07T08:10:01Z", "今晚谁值班？", null)),
                         TIMEOUT).path("event_id").asText();
-                pollProgress(harness, qEv, n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(10));
+                awaitAnalysis(harness, qEv);
 
                 // 连续多次查询 wiki_status，核验 pending_count 仍为 0 且状态查询不制造事实。
                 for (int i = 0; i < 3; i++) {

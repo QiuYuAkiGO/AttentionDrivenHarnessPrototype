@@ -77,7 +77,7 @@ final class Stage2TestSupport {
         Path modelConfig = dir.resolve("model.properties");
         String content = "ATTENTION_EXEC_URL=" + cloudUrl + "\n"
                 + "ATTENTION_EXEC_MODEL=deepseek-flash\n"
-                + "ATTENTION_KEY_FILE=" + keyFile.toAbsolutePath() + "\n";
+                + "ATTENTION_KEY_FILE=" + keyFile.toAbsolutePath().toString().replace("\\", "\\\\") + "\n";
         Files.writeString(modelConfig, content, StandardCharsets.UTF_8);
         return modelConfig;
     }

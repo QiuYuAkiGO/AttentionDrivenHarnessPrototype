@@ -21,7 +21,7 @@ final class Stage3BTestSupport {
     }
 
     /**
-     * 构造包含阶段二授权凭据与 {@code scoreProtocolVersion=3} 的阶段 3B 配置映射。
+     * 使用现行工具协议和两套独立凭据测试专题发布。
      *
      * @param dataDir       本地数据目录
      * @param memoryBaseUrl 回环 Memory v2 根地址
@@ -31,10 +31,7 @@ final class Stage3BTestSupport {
      */
     static java.util.Map<String, String> stage3BConfig(
             String dataDir, String memoryBaseUrl, String provider, String modelConfig) {
-        java.util.Map<String, String> props = new java.util.LinkedHashMap<>(
-                Stage2TestSupport.stage2Config(dataDir, memoryBaseUrl, provider, modelConfig));
-        props.put("scoreProtocolVersion", "3");
-        return props;
+        return Stage2TestSupport.stage2Config(dataDir, memoryBaseUrl, provider, modelConfig);
     }
 
     /**
@@ -111,7 +108,7 @@ final class Stage3BTestSupport {
     }
 
     /**
-     * 向指定会话批量投递 {@code count} 条 {@code FACT} 消息并等待全部进入 {@code DONE}，
+     * 向指定会话批量投递 {@code count} 条 {@code FACT} 消息并等待异步归纳落账，
      * 用于通过正式入口达到 B2 的 {@code pending_count >= 32} 即时触发门槛。
      *
      * @param harness    Alpha 进程夹具
@@ -138,8 +135,15 @@ final class Stage3BTestSupport {
                     AlphaTestSupport.receiveNode(chatType, chatId, senderId, prefix + "-" + i,
                             ts, ts, prefix + "事实条目#" + i, null)),
                     AlphaTestSupport.TIMEOUT).path("event_id").asText();
-            Stage2TestSupport.pollProgress(harness, ev,
-                    n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(10));
+            awaitAnalysis(harness, ev);
         }
+    }
+
+    /** 前台 DONE 后归纳可能尚未完成，修订、撤回和计数均以归纳落账为界。 */
+    static void awaitAnalysis(AlphaProcessHarness harness, String eventId) throws Exception {
+        JsonNode progress = Stage2TestSupport.pollProgress(harness, eventId,
+                n -> "RECORDED".equals(n.path("interaction").path("analysis").asText()), Duration.ofSeconds(10));
+        org.junit.jupiter.api.Assertions.assertEquals("RECORDED",
+                progress.path("interaction").path("analysis").asText(), progress::toString);
     }
 }

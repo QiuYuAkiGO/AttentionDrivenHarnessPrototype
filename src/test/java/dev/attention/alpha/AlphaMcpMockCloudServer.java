@@ -20,8 +20,10 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 /**
@@ -113,6 +115,7 @@ final class AlphaMcpMockCloudServer implements AutoCloseable {
     }
 
     private final HttpServer server;
+    private final ExecutorService handlers = Executors.newCachedThreadPool();
     private final List<CapturedRequest> captured = new CopyOnWriteArrayList<>();
     private final Map<String, Queue<Function<CapturedRequest, ScriptedResponse>>> branchQueues =
             new ConcurrentHashMap<>();
@@ -121,6 +124,7 @@ final class AlphaMcpMockCloudServer implements AutoCloseable {
             new ConcurrentHashMap<>();
     private final AtomicInteger seq = new AtomicInteger(0);
     private final AtomicInteger callIdSeq = new AtomicInteger(0);
+    private final AtomicReference<AssertionError> handlerFailure = new AtomicReference<>();
 
     /**
      * 启动绑定在回环地址随机端口的模拟云模型服务端。
@@ -129,7 +133,7 @@ final class AlphaMcpMockCloudServer implements AutoCloseable {
      */
     AlphaMcpMockCloudServer() throws IOException {
         this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        this.server.setExecutor(Executors.newCachedThreadPool());
+        this.server.setExecutor(handlers);
         this.server.createContext("/v1/chat/completions", this::handleChat);
         this.server.createContext("/chat/completions", this::handleChat);
         this.server.start();
@@ -434,9 +438,16 @@ final class AlphaMcpMockCloudServer implements AutoCloseable {
             if (handler == null) {
                 handler = branchFallbacks.get(branch);
             }
-            ScriptedResponse resp = handler != null
-                    ? handler.apply(req)
-                    : httpErrorResponse(500, "No scripted response for branch=" + branch + " tools=" + toolNames);
+            ScriptedResponse resp;
+            try {
+                resp = handler != null
+                        ? handler.apply(req)
+                        : httpErrorResponse(500, "No scripted response for branch=" + branch + " tools=" + toolNames);
+            } catch (AssertionError failure) {
+                // HTTP 回调在线程池运行。即使客户端自动重试成功，测试也必须报告原断言。
+                handlerFailure.compareAndSet(null, failure);
+                resp = httpErrorResponse(500, "Mock handler assertion failed");
+            }
 
             if (resp.delayMs() > 0) {
                 try {
@@ -464,5 +475,7 @@ final class AlphaMcpMockCloudServer implements AutoCloseable {
     @Override
     public void close() {
         server.stop(0);
+        handlers.shutdownNow();
+        if (handlerFailure.get() != null) throw handlerFailure.get();
     }
 }

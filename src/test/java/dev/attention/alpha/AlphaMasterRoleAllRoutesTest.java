@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 
 import static dev.attention.alpha.AlphaTestSupport.*;
+import static dev.attention.alpha.AlphaMcpMockCloudServer.toolCallResponse;
+import static dev.attention.alpha.AlphaMcpTestSupport.writeMcpModelConfig;
 import static dev.attention.alpha.Stage2TestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -30,10 +32,16 @@ class AlphaMasterRoleAllRoutesTest {
     @Test
     void sendsMasterRoleWithDistinctCredentialsAcrossAllMemoryPostRoutes(@TempDir Path tempDir) throws Exception {
         try (Stage2MockMemoryV2Server mem = new Stage2MockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
-             Stage2MockCloudServer cloud = new Stage2MockCloudServer()) {
+             AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
             // 服务端开启严格模式：任何非精确大写 MASTER 的 POST 请求都会返回 400 INVALID_INPUT/role。
             mem.setStrictMasterRole(true);
-            Path modelCfg = writeCloudModelConfig(tempDir, cloud.url());
+            cloud.enqueueForBranch("background_analysis", toolCallResponse(
+                    cloud.nextCallId(), "submit_analysis", Map.of("kind", "FACT", "fact_spans", List.of())));
+            cloud.enqueueForeground(toolCallResponse(cloud.nextCallId(), "finish_without_reply", Map.of()));
+            cloud.enqueueForeground(toolCallResponse(cloud.nextCallId(), "read_topics", Map.of(
+                    "parts", List.of(Map.of("part_id", "source", "question", "请核对已授权私聊内容", "pages", List.of())))));
+            cloud.enqueueForeground(toolCallResponse(cloud.nextCallId(), "finish_without_reply", Map.of()));
+            Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
             Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
                     stage2Config("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
 
@@ -46,6 +54,9 @@ class AlphaMasterRoleAllRoutesTest {
                 JsonNode ingested = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(src), TIMEOUT);
                 assertEquals("DURABLE", ingested.path("state").asText());
                 String recordId = ingested.path("record_id").asText();
+                assertEquals("NO_REPLY", pollProgress(harness, ingested.path("event_id").asText(),
+                        n -> "RECORDED".equals(n.path("interaction").path("analysis").asText()),
+                        TIMEOUT).path("interaction").path("outcome").asText());
 
                 // 2. 私聊授予目标群 CITE (/v2/visibility-grants)
                 String targetGroup = groupConversationId(ALLOWED_GROUP_ID);
@@ -65,6 +76,7 @@ class AlphaMasterRoleAllRoutesTest {
                 JsonNode done = pollProgress(harness, askEventId,
                         n -> "DONE".equals(n.path("state").asText()), Duration.ofSeconds(12));
                 assertEquals("DONE", done.path("state").asText());
+                assertEquals(1, done.path("interaction").path("read_topics_calls").asInt());
 
                 // 4. 私聊撤权 (/v2/visibility-grants/{grant_id}/revoke)
                 ObjectNode revoke = revokeNode("cmd-master-revoke", grantId, "撤回授权");

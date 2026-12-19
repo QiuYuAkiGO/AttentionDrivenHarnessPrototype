@@ -18,7 +18,9 @@ final class AlphaQuestionMemory {
   enum Use { PAGE, SOURCE, DELTA }
 
   /** Memory 不能证明取证有效，调用方应留下待重试状态。 */
-  static final class Unavailable extends Exception {}
+  static final class Unavailable extends Exception {
+    @java.io.Serial private static final long serialVersionUID = 1L;
+  }
 
   private long deadline;
 

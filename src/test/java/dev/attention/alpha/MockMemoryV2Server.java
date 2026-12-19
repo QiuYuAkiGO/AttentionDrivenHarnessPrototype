@@ -24,6 +24,7 @@ import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -67,6 +68,7 @@ final class MockMemoryV2Server implements AutoCloseable {
     }
 
     private final HttpServer server;
+    private final ExecutorService handlers = Executors.newCachedThreadPool();
     private final String expectedBearerToken;
     private final AtomicLong seqGenerator = new AtomicLong(0);
 
@@ -92,7 +94,7 @@ final class MockMemoryV2Server implements AutoCloseable {
         this.characterId = characterId;
         this.streamId = streamId;
         this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        this.server.setExecutor(Executors.newCachedThreadPool());
+        this.server.setExecutor(handlers);
         this.server.createContext("/v2/health", this::handleHealth);
         this.server.createContext("/v2/ingest", this::handleIngest);
         this.server.createContext("/v2/receipts", this::handleReceipts);
@@ -388,5 +390,6 @@ final class MockMemoryV2Server implements AutoCloseable {
     @Override
     public void close() {
         server.stop(0);
+        handlers.shutdownNow();
     }
 }

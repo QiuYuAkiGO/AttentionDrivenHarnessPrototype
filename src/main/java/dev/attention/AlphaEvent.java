@@ -144,6 +144,7 @@ record AlphaEvent(
 
   /** 单条输入校验失败，记录失败字段供 CLI 返回。 */
   static final class InvalidInput extends RuntimeException {
+    @java.io.Serial private static final long serialVersionUID = 1L;
     /** 以不含请求值的字段名创建输入错误。 */
     InvalidInput(String field) { super(field); }
   }

@@ -9,6 +9,7 @@ import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.sql.SQLException;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -77,31 +78,54 @@ final class Studio implements AutoCloseable {
         TimeUnit.MILLISECONDS);
   }
 
-  private void route(HttpExchange x) throws IOException {
-    if (!cfg.serial() || !x.getRequestMethod().equals("POST")) {
-      handle(x);
-      return;
-    }
+  private record Reply(int status, ObjectNode body) {}
+
+  /** 串行模式只把状态校验和修改放在同一个临界区。 */
+  private Reply post(String path, ObjectNode data) throws IOException, SQLException {
+    String[] parts = path.split("/");
+    String target = parts.length >= 4 ? parts[3] : null;
+    if (!cfg.serial()) return mutate(path, parts, data);
     synchronized (runs) {
-      String[] parts = x.getRequestURI().getPath().split("/");
-      String target = parts.length >= 4 ? parts[3] : null;
       for (var entry : runs.entrySet()) {
         if (entry.getKey().equals(target)) continue;
         Session s = entry.getValue();
         synchronized (s.engine) {
-          if (!s.engine.settled() || (s.script != null && !s.script.done())) {
-            try (x) {
-              json(x, 409, obj("error", "当前串行运行仍有待办，请在本次运行中投递事件"));
-            }
-            return;
-          }
+          if (!s.engine.settled() || (s.script != null && !s.script.done()))
+            return new Reply(409, obj("error", "当前串行运行仍有待办，请在本次运行中投递事件"));
         }
       }
-      handle(x);
+      return mutate(path, parts, data);
     }
   }
 
-  private void handle(HttpExchange x) {
+  private Reply mutate(String path, String[] parts, ObjectNode data) throws IOException, SQLException {
+    if (path.equals("/api/runs")) {
+      return createRun(data);
+    }
+    Session session = parts.length >= 5 && parts[2].equals("runs") ? runs.get(parts[3]) : null;
+    if (session == null) return new Reply(404, obj("error", "运行不存在"));
+    Engine e = session.engine;
+    return switch (parts[4]) {
+      case "events" -> {
+        synchronized (e) {
+          if (!data.hasNonNull("id")) data.put("id", UUID.randomUUID().toString());
+          Task prior = e.tasks.get(data.path("id").asText());
+          e.arrive(Scenes.materialize(data, prior == null ? e.now() : prior.event.receivedAt()));
+          session.exported = false;
+        }
+        yield new Reply(201, obj("id", data.get("id")));
+      }
+      case "advance" -> {
+        long ms = data.path("millis").asLong(-1);
+        if (ms < 1 || ms > 86_400_000) throw new IllegalArgumentException("推进范围为 1 毫秒至 24 小时");
+        e.jump(ms);
+        yield new Reply(200, e.state());
+      }
+      default -> new Reply(404, obj("error", "接口不存在"));
+    };
+  }
+
+  private void route(HttpExchange x) {
     try (x) {
       try {
         String path = x.getRequestURI().getPath();
@@ -127,40 +151,9 @@ final class Studio implements AutoCloseable {
                       .toList()));
           return;
         }
-        if (path.equals("/api/runs") && verb.equals("POST")) {
-          var data = body(x);
-          String id = UUID.randomUUID().toString();
-          Mode mode = cfg.serial() ? Mode.BOUNDARY
-              : Mode.valueOf(data.path("mode").asText("INTERRUPT").toUpperCase(Locale.ROOT));
-          String selected = data.path("scenario").asText(cfg.serial() ? "manual" : "desk");
-          Scenes.Scene scene =
-              selected.equals("manual")
-                  ? null
-                  : Scenes.catalog(cfg).stream()
-                      .filter(c -> c.id().equals(selected))
-                      .findFirst()
-                      .orElseThrow()
-                      .variants()
-                      .getFirst();
-          Profile user =
-              scene != null
-                  ? scene.user()
-                  : new Profile(data.path("goal").asText("处理用户的待办与提醒"), List.of(), "Asia/Shanghai");
-          Path folder = dir.resolve(id);
-          var e =
-              new Engine(
-                  cfg,
-                  mode,
-                  user,
-                  scene == null ? Instant.now() : scene.start(),
-                  new Ledger(folder),
-                  cfg.driver());
-          var session = new Session(e, scene == null ? null : new Scenes.Script(scene), folder);
-          synchronized (e) {
-            if (session.script != null) session.script.pump(e);
-          }
-          runs.put(id, session);
-          json(x, 201, obj("id", id, "state", e.state()));
+        if (verb.equals("POST")) {
+          var reply = post(path, body(x));
+          json(x, reply.status(), reply.body());
           return;
         }
         String[] parts = path.split("/");
@@ -175,23 +168,6 @@ final class Studio implements AutoCloseable {
           case "GET state" -> json(x, 200, e.state());
           case "GET trace" -> json(x, 200, e.after(0));
           case "GET stream" -> stream(x, e);
-          case "POST events" -> {
-            var data = body(x);
-            synchronized (e) {
-              if (!data.hasNonNull("id")) data.put("id", UUID.randomUUID().toString());
-              Task prior = e.tasks.get(data.path("id").asText());
-              e.arrive(
-                  Scenes.materialize(data, prior == null ? e.now() : prior.event.receivedAt()));
-              s.exported = false;
-            }
-            json(x, 201, obj("id", data.get("id")));
-          }
-          case "POST advance" -> {
-            long ms = body(x).path("millis").asLong(-1);
-            if (ms < 1 || ms > 86_400_000) throw new IllegalArgumentException("推进范围为 1 毫秒至 24 小时");
-            e.jump(ms);
-            json(x, 200, e.state());
-          }
           default -> json(x, 404, obj("error", "接口不存在"));
         }
       } catch (Exception e) {
@@ -203,10 +179,47 @@ final class Studio implements AutoCloseable {
     }
   }
 
+  private Reply createRun(ObjectNode data) throws IOException, SQLException {
+    String id = UUID.randomUUID().toString();
+    Mode mode = cfg.serial() ? Mode.BOUNDARY
+        : Mode.valueOf(data.path("mode").asText("INTERRUPT").toUpperCase(Locale.ROOT));
+    String selected = data.path("scenario").asText(cfg.serial() ? "manual" : "desk");
+    Scenes.Scene scene =
+        selected.equals("manual")
+            ? null
+            : Scenes.catalog(cfg).stream()
+                .filter(c -> c.id().equals(selected))
+                .findFirst()
+                .orElseThrow()
+                .variants()
+                .getFirst();
+    Profile user =
+        scene != null
+            ? scene.user()
+            : new Profile(data.path("goal").asText("处理用户的待办与提醒"), List.of(), "Asia/Shanghai");
+    Path folder = dir.resolve(id);
+    var e =
+        new Engine(
+            cfg,
+            mode,
+            user,
+            scene == null ? Instant.now() : scene.start(),
+            new Ledger(folder),
+            cfg.driver());
+    var session = new Session(e, scene == null ? null : new Scenes.Script(scene), folder);
+    synchronized (e) {
+      if (session.script != null) session.script.pump(e);
+    }
+    runs.put(id, session);
+    return new Reply(201, obj("id", id, "state", e.state()));
+  }
+
   private static ObjectNode body(HttpExchange x) throws IOException {
     byte[] bytes = x.getRequestBody().readNBytes(262145);
     if (bytes.length > 262144) throw new IllegalArgumentException("事件正文过长");
-    return (ObjectNode) M.readTree(bytes);
+    var data = M.readTree(bytes);
+    if (!(data instanceof ObjectNode object)) throw new IllegalArgumentException("请求正文须为 JSON 对象");
+    return object;
   }
 
   private static void json(HttpExchange x, int code, Object value) throws IOException {

@@ -13,6 +13,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -27,20 +28,30 @@ final class AlphaSession {
   private static final String CONFLICT = "EVENT_ID_CONTENT_CONFLICT";
   private static final Input EOF = new Input(null, null, 0);
   /** 标准输入队列的一项，表示已解码的行、读取失败或控制标记。 */
-  private record Input(String line, IOException failure, long receivedNanos) {}
+  private record Input(JsonNode frame, IOException failure, long receivedNanos) {
+    boolean query() {
+      if (frame == null) return false;
+      return switch (frame.path("op").asText()) {
+        case "status", "progress", "wiki_status" -> true;
+        default -> false;
+      };
+    }
+  }
 
   /** 有界输入队列，协调完整帧入队与空闲超时检查的时序。 */
-  private static final class InputQueue {
+  static final class InputQueue {
     private final ArrayBlockingQueue<Input> queue = new ArrayBlockingQueue<>(32);
     private Input pending;
 
     /** 先在与超时检查共用的时序边界标记接收，再等待队列空间。 */
     void put(String line, IOException failure) throws InterruptedException {
-      Input input;
+      long received;
       synchronized (this) {
-        pending = new Input(line, failure, System.nanoTime());
-        input = pending;
+        received = System.nanoTime();
+        pending = new Input(null, failure, received);
       }
+      Input input = new Input(parseFrame(line), failure, received);
+      synchronized (this) { pending = input; }
       queue.put(input);
       synchronized (this) {
         pending = null;
@@ -50,8 +61,13 @@ final class AlphaSession {
     /** 由唯一账本线程按到达顺序取帧，最多等待一轮定时检查。 */
     Input poll() throws InterruptedException { return queue.poll(100, TimeUnit.MILLISECONDS); }
 
-    /** 已到达的控制帧应先于读取结果生效，避免在撤权排队期间提交旧答。 */
-    synchronized boolean waiting() { return pending!=null || !queue.isEmpty(); }
+    /** 密集查询不能一直占用账本线程。尚未解析的帧、控制和回执仍优先。 */
+    synchronized boolean yieldToInput(boolean allowQueries) {
+      if (!allowQueries) return pending != null || !queue.isEmpty();
+      if (pending != null && !pending.query()) return true;
+      for (var frame : queue) if (!frame.query()) return true;
+      return false;
+    }
 
     /** 返回当前无等待帧的时刻，或任一尚未处理帧的最早接收时刻。 */
     synchronized long idleCutoff() {
@@ -66,6 +82,7 @@ final class AlphaSession {
 
   /** 终止 Alpha 进程的契约错误，保存可公开的错误码和字段。 */
   static final class Fatal extends RuntimeException {
+    @java.io.Serial private static final long serialVersionUID = 1L;
     final String code;
     /** 创建带错误码和失败字段的终止错误。 */
     Fatal(String code, String field) {
@@ -126,7 +143,7 @@ final class AlphaSession {
              var memory = new AlphaMemory(config);
              var model = new AlphaModel(config)) {
           var session = new AlphaSession(config, ledger, memory, model);
-          try (var foreground = session.foreground) {
+          try (session.foreground) {
             session.serve();
           }
         }
@@ -143,29 +160,38 @@ final class AlphaSession {
 
   /** 输出就绪事件，按行分发请求，并在输入之间推进待写项的对账。 */
   private void serve() throws SQLException, InterruptedException {
-    var stdout = new PrintWriter(System.out, true, UTF_8);
-    stdout.println(Json.str(Json.obj("type", "ready", "character_id", binding.character(),
-        "stream_id", binding.stream())));
+    try (var stdout = new AlphaOutput(new PrintWriter(System.out, false, UTF_8), Duration.ofSeconds(10))) {
+      stdout.send(Json.str(Json.obj("type", "ready", "character_id", binding.character(),
+          "stream_id", binding.stream())));
+      serve(stdout);
+    }
+  }
+
+  private void serve(AlphaOutput stdout) throws SQLException, InterruptedException {
     // 输入可能长时间空闲。账本和投递仍由同一个线程推进，避免同键并发写入。
     var queue = new InputQueue();
     Thread reader = Thread.startVirtualThread(() -> readInput(queue));
+    int queries = 0;
     try {
       while (true) {
         Input input = queue.poll();
+        stdout.check();
         if (input == EOF) return;
         if (input != null) {
           if (input.failure() != null) throw new Fatal("INVALID_INPUT", "stdin");
           foreground.expireSends(input.receivedNanos());
-          JsonNode response = input.line() == null ? invalid("frame") : handle(input.line());
-          stdout.println(Json.str(response));
+          stdout.send(Json.str(handle(input.frame())));
+          queries = input.query() ? queries + 1 : 0;
         } else {
           // 优先按已收帧的时间结算，避免定时检查抢过队列里的有效回执。
           foreground.expireSends(queue.idleCutoff());
         }
-        if (queue.waiting()) continue;
+        boolean allowQueries = queries >= 16;
+        if (queue.yieldToInput(allowQueries)) continue;
         var entry = ledger.nextPending(config);
         if (entry != null) reconcile(entry);
-        if (queue.waiting()) continue;
+        if (queue.yieldToInput(allowQueries)) continue;
+        queries = 0;
         foreground.tick(dreaming);
         dreaming.tick(foreground.idle());
       }
@@ -209,14 +235,17 @@ final class AlphaSession {
     }
   }
 
-  /** 解析并分发一条模拟适配器帧，返回对应结果或输入错误。 */
-  private JsonNode handle(String line) throws SQLException, InterruptedException {
-    JsonNode frame;
+  /** 只解析一次，调度判定和业务分发使用同一个严格解析结果。 */
+  private static JsonNode parseFrame(String line) {
+    if (line == null) return null;
     try {
-      frame = Json.M.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(line);
+      return Json.M.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(line);
     } catch (IOException e) {
-      return invalid("frame");
+      return null;
     }
+  }
+
+  private JsonNode handle(JsonNode frame) throws SQLException, InterruptedException {
     if (frame == null || !frame.isObject()) return invalid("frame");
     try {
       return switch (AlphaEvent.text(frame, "op")) {

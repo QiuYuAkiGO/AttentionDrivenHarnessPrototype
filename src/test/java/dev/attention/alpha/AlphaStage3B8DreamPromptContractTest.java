@@ -43,7 +43,7 @@ class AlphaStage3B8DreamPromptContractTest {
                 if (!hasSchema || looksForeground) {
                     return "{\"eventId\":\"fg-fallback\",\"kind\":\"notify\",\"index\":0,\"value\":\"已记录\",\"checkpoint\":\"notified\"}";
                 }
-                ArrayNode refs = collectInputFactRefs(payload.path("input"));
+                ArrayNode refs = collectInputFactRefs(payload.path("batch_sources"));
                 ObjectNode root = AlphaProcessHarness.MAPPER.createObjectNode();
                 ArrayNode notes = root.putArray("notes");
                 ObjectNode n = notes.addObject();
@@ -60,7 +60,7 @@ class AlphaStage3B8DreamPromptContractTest {
                 if (!hasSchema || looksForeground) {
                     return "{\"eventId\":\"fg-fallback\",\"kind\":\"notify\",\"index\":0,\"value\":\"已记录\",\"checkpoint\":\"notified\"}";
                 }
-                ArrayNode refs = collectInputFactRefs(payload.path("input"));
+                ArrayNode refs = collectInputFactRefs(payload.path("batch_sources"));
                 ObjectNode root = AlphaProcessHarness.MAPPER.createObjectNode();
                 ArrayNode pages = root.putArray("pages");
                 ObjectNode page = pages.addObject();
@@ -151,7 +151,7 @@ class AlphaStage3B8DreamPromptContractTest {
      * @return 最近一次请求体原始文本
      */
     private static String lastCallRaw(Stage3BMockCloudServer cloud, String operation) {
-        List<Stage3BMockCloudServer.RecordedModelCall> list = cloud.callsFor(operation);
+        List<AlphaMcpMockCloudServer.CapturedRequest> list = cloud.callsFor(operation);
         return list.isEmpty() ? "" : list.get(list.size() - 1).rawBody();
     }
 

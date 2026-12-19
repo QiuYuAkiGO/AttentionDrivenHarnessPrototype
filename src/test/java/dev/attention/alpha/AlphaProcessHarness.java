@@ -119,6 +119,8 @@ final class AlphaProcessHarness implements AutoCloseable {
             Map<String, String> envOverrides) throws IOException {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.directory(workingDirectory.toFile());
+        // Config 优先读取环境变量。禁止子进程继承开发机的真实模型地址或凭据。
+        pb.environment().keySet().removeIf(key -> key.toUpperCase(java.util.Locale.ROOT).startsWith("ATTENTION_"));
         if (envOverrides != null) {
             pb.environment().putAll(envOverrides);
         }

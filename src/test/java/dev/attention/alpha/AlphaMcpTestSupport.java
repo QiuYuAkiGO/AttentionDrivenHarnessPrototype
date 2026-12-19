@@ -12,7 +12,6 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Predicate;
 
 /**
  * {@code alpha-tools/1} 协议黑盒测试共享辅助工具：配置生成、受信 JSONL 构造与状态轮询。
@@ -24,6 +23,36 @@ final class AlphaMcpTestSupport {
 
     private AlphaMcpTestSupport() {
         // 工具类禁止实例化。
+    }
+
+    /** 私聊原文归纳落账后再授权，避免把尚未完成的归纳当成权限过滤。 */
+    static String privateFact(AlphaProcessHarness harness, AlphaMcpMockCloudServer cloud, ObjectNode message)
+            throws Exception {
+        cloud.enqueueForeground(AlphaMcpMockCloudServer.toolCallResponse(
+                cloud.nextCallId(), "finish_without_reply", Map.of()));
+        cloud.enqueueForBranch("background_analysis", AlphaMcpMockCloudServer.toolCallResponse(
+                cloud.nextCallId(), "submit_analysis", Map.of("kind", "FACT", "fact_spans", List.of())));
+        JsonNode receipt = harness.sendAndReadJson(message.toString(), AlphaTestSupport.TIMEOUT);
+        org.junit.jupiter.api.Assertions.assertEquals("DURABLE", receipt.path("state").asText());
+        var progress = Stage2TestSupport.pollProgress(harness, receipt.path("event_id").asText(),
+                n -> "RECORDED".equals(n.path("interaction").path("analysis").asText()), POLL_TIMEOUT);
+        org.junit.jupiter.api.Assertions.assertEquals("RECORDED", progress.path("interaction").path("analysis").asText());
+        return receipt.path("record_id").asText();
+    }
+
+    /** 回复只回显工具结果里实际可见的指定原文。 */
+    static void readThenReply(AlphaMcpMockCloudServer cloud, String needle) {
+        String call = cloud.nextCallId();
+        cloud.enqueueForeground(AlphaMcpMockCloudServer.toolCallResponse(call, "read_topics", Map.of(
+                "parts", List.of(Map.of("part_id", "source", "question", "可引用的原文是什么？", "pages", List.of())))));
+        cloud.enqueueForeground(request -> {
+            var result = request.lastMessage();
+            if (!call.equals(result.path("tool_call_id").asText()))
+                throw new IllegalStateException("缺少对应的 read_topics 回包");
+            String answer = result.path("content").asText().contains(needle) ? needle : "没有可见的原文";
+            return AlphaMcpMockCloudServer.toolCallResponse(
+                    cloud.nextCallId(), "reply_current", Map.of("text", answer));
+        });
     }
 
     /**
@@ -58,7 +87,7 @@ final class AlphaMcpTestSupport {
         Path modelConfig = dir.resolve("model.properties");
         String content = "ATTENTION_EXEC_URL=" + cloudUrl + "\n"
                 + "ATTENTION_EXEC_MODEL=alpha-test-model\n"
-                + "ATTENTION_KEY_FILE=" + keyFile.toAbsolutePath() + "\n"
+                + "ATTENTION_KEY_FILE=" + keyFile.toAbsolutePath().toString().replace("\\", "\\\\") + "\n"
                 + "ATTENTION_SCHEDULER_PROFILE=serial\n";
         Files.writeString(modelConfig, content, StandardCharsets.UTF_8);
         return modelConfig;

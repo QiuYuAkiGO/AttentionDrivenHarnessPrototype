@@ -229,6 +229,7 @@ class AlphaMcp1ConfigAndShortestPathTest {
 
             // 2) provider=mock 仅缺 interactionProtocol
             Map<String, String> mockProps = stage2Config("state-mock", mem.baseUrl(), "mock", null);
+            mockProps.remove("interactionProtocol");
             mockProps.remove("scoreProtocolVersion");
             mockProps.remove("maxScoreAttempts");
             Path mockCfg = writeConfig(tempDir.resolve("alpha-missing-mock.properties"), mockProps);

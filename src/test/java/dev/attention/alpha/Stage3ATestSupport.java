@@ -40,7 +40,6 @@ final class Stage3ATestSupport {
             String recallProfile) {
         Map<String, String> props = new LinkedHashMap<>(
                 Stage2TestSupport.stage2Config(dataDir, memoryBaseUrl, provider, modelConfig));
-        props.put("scoreProtocolVersion", "3");
         if (recallProfile != null && !recallProfile.isBlank()) {
             props.put("recallProfile", recallProfile);
         }

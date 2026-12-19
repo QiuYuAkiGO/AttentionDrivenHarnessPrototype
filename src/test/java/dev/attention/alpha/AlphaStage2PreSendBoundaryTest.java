@@ -30,34 +30,34 @@ class AlphaStage2PreSendBoundaryTest {
     @Test
     void deliversQueuedActionDirectlyWithoutMemoryRecheckAndAppliesRevokeToNextReply(@TempDir Path tempDir) throws Exception {
         try (Stage2MockMemoryV2Server mem = new Stage2MockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
-             Stage2MockCloudServer cloud = new Stage2MockCloudServer()) {
-            Path modelCfg = writeCloudModelConfig(tempDir, cloud.url());
+             AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
+            Path modelCfg = writeCloudModelConfig(tempDir, cloud.chatUrl());
             Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
                     stage2Config("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
 
-                String srcRec = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
+                String srcRec = AlphaMcpTestSupport.privateFact(harness, cloud,
                         receiveNode("private", ALLOWED_PRIVATE_PEER_ID, ALLOWED_PRIVATE_PEER_ID, "m-direct-src",
-                                "2026-12-07T04:00:00Z", "2026-12-07T04:00:01Z", "入队前有效原文DELTA", null)),
-                        TIMEOUT).path("record_id").asText();
+                                "2026-12-07T04:00:00Z", "2026-12-07T04:00:01Z", "入队前有效原文DELTA", null));
                 String targetGroup = groupConversationId(ALLOWED_GROUP_ID);
                 String grantId = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                         grantNode("cmd-dir-1", srcRec, 1L, targetGroup, "CITE", "先授权", "2026-12-07T04:00:05Z")),
                         TIMEOUT).path("grant_id").asText();
 
+                AlphaMcpTestSupport.readThenReply(cloud, "入队前有效原文DELTA");
                 ObjectNode ask1 = receiveNode("group", ALLOWED_GROUP_ID, "100001", "m-direct-ask1",
                         "2026-12-07T04:00:10Z", "2026-12-07T04:00:11Z", "引用后入队", null);
                 putSourceRefs(ask1, List.of(Map.entry(srcRec, 1L)));
                 String ask1EventId = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(ask1), TIMEOUT)
                         .path("event_id").asText();
 
-                // 等待动作完成入队复核并进入 QUEUED。
+                // 等待模型回复已入队。
                 JsonNode queued = pollProgress(harness, ask1EventId,
                         n -> n.path("actions").size() >= 1
                                 && "QUEUED".equals(n.path("actions").get(0).path("delivery").asText()),
                         Duration.ofSeconds(12));
-                assertEquals("QUEUED", queued.path("actions").get(0).path("delivery").asText());
+                assertEquals("QUEUED", queued.path("actions").path(0).path("delivery").asText(), queued::toString);
 
                 // 入队后再撤销授权，随后清空 Memory 读请求计数以核验出队不回查 Memory。
                 assertEquals("DURABLE", harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
@@ -70,6 +70,7 @@ class AlphaStage2PreSendBoundaryTest {
                 assertTrue(mem.readRequests().isEmpty(), "出队交付时不得再向 Memory 发起 /v2/read 复核");
 
                 // 确认撤权作用于后续新答复：新提问不得再把已撤权原文送入模型。
+                AlphaMcpTestSupport.readThenReply(cloud, "入队前有效原文DELTA");
                 ObjectNode ask2 = receiveNode("group", ALLOWED_GROUP_ID, "100001", "m-direct-ask2",
                         "2026-12-07T04:00:20Z", "2026-12-07T04:00:21Z", "撤权后的新提问", null);
                 putSourceRefs(ask2, List.of(Map.entry(srcRec, 1L)));

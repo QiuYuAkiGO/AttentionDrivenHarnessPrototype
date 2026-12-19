@@ -11,7 +11,7 @@ import java.util.*;
 final class Ledger implements AutoCloseable {
   final Connection db;
 
-  Ledger(Path directory) throws Exception {
+  Ledger(Path directory) throws java.io.IOException, SQLException {
     Files.createDirectories(directory);
     db =
         DriverManager.getConnection(
@@ -36,6 +36,10 @@ final class Ledger implements AutoCloseable {
       s.execute(
           "CREATE TABLE IF NOT EXISTS nudges(task TEXT REFERENCES events(id), source TEXT"
               + " REFERENCES events(id), received TEXT NOT NULL, PRIMARY KEY(task,source))");
+    } catch (SQLException failure) {
+      try { db.close(); }
+      catch (SQLException closeFailure) { failure.addSuppressed(closeFailure); }
+      throw failure;
     }
   }
 

@@ -9,6 +9,7 @@ import static dev.attention.AlphaToolDialog.*;
 final class AlphaToolDream {
   /** 明确拒绝要求修复端点，后台调度不得自动建代重试。 */
   static final class Rejected extends RuntimeException {
+    @java.io.Serial private static final long serialVersionUID = 1L;
     /** 只保留状态码，不将供应商原始报错写入账本。 */
     Rejected(int status) { super("HTTP " + status); }
   }

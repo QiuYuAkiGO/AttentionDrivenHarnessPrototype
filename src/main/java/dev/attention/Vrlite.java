@@ -32,7 +32,7 @@ final class Vrlite {
         if (process.exitValue() != 0) throw new IOException("Actor 退出码 " + process.exitValue());
         System.out.println(str(report.get(2, TimeUnit.SECONDS)));
       } finally {
-        if (process.isAlive()) process.destroyForcibly();
+        stop(process);
       }
       return;
     }
@@ -56,8 +56,13 @@ final class Vrlite {
           throw new IOException("动作未确认，请核对原 action_id 和快照");
       }
     } finally {
-      if (bridge.isAlive()) bridge.destroyForcibly();
+      stop(bridge);
     }
+  }
+
+  private static void stop(Process process) throws IOException, InterruptedException {
+    if (process.isAlive() && !process.destroyForcibly().waitFor(2, TimeUnit.SECONDS))
+      throw new IOException("VRlite 子进程未退出");
   }
 
   // 只提取验收结果，不转发邀请、身份、其他玩家聊天或原始错误消息。

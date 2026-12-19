@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static dev.attention.alpha.AlphaMcpMockCloudServer.toolCallResponse;
 import static dev.attention.alpha.AlphaMcpTestSupport.*;
@@ -189,7 +191,10 @@ class AlphaMcp6BackgroundAnalysisAndDreamingTest {
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
 
+                var reading = new CountDownLatch(1);
+                var release = new CountDownLatch(1);
                 for (int i = 1; i <= 32; i++) {
+                    if (i == 32) mem.blockNextRead(reading, release);
                     String ev = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
                             groupReceiveNode("m-m6-d-" + i, "日程事实#" + i + "：周四评审在三楼会议室",
                                     String.format("2026-12-13T12:10:%02dZ", i),
@@ -199,6 +204,16 @@ class AlphaMcp6BackgroundAnalysisAndDreamingTest {
                             n -> "NO_REPLY".equals(n.path("interaction").path("outcome").asText()), POLL_TIMEOUT);
                 }
 
+                // 慢读取尚未放行时，账本线程应能处理控制台查询。
+                try {
+                    assertTrue(reading.await(20, TimeUnit.SECONDS));
+                    var status = harness.sendAndReadJson(
+                            Stage3ATestSupport.wikiStatusJson("group", ALLOWED_GROUP_ID), Duration.ofMillis(1200));
+                    assertEquals("wiki_status", status.path("op").asText());
+                    assertTrue(cloud.requestsForBranch("background_dream_analyze").isEmpty());
+                } finally {
+                    release.countDown();
+                }
                 JsonNode pub = Stage3ATestSupport.pollWikiStatus(harness, "group", ALLOWED_GROUP_ID,
                         n -> "PUBLISHED".equals(n.path("state").asText()), Duration.ofSeconds(25));
                 assertEquals("PUBLISHED", pub.path("state").asText(), "经 submit_notes 与 submit_pages 后应发布新专题代");

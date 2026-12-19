@@ -6,12 +6,17 @@ import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** 前台和后台共用的单工具调用入口。 */
 final class AlphaModel implements AutoCloseable {
@@ -21,8 +26,16 @@ final class AlphaModel implements AutoCloseable {
 
   /** 在启动边界解析主线串行模型配置。 */
   AlphaModel(AlphaConfig config) {
+    this(resolveEndpoint(config));
+  }
+
+  AlphaModel(Config.Endpoint endpoint) {
+    this.endpoint = endpoint;
+  }
+
+  private static Config.Endpoint resolveEndpoint(AlphaConfig config) {
     try {
-      endpoint = config.provider().equals("cloud")
+      return config.provider().equals("cloud")
           ? Config.load("cloud", config.modelConfig(), "serial").executor() : null;
     } catch (Exception e) {
       throw new AlphaSession.Fatal("INVALID_CONFIG", "modelConfig");
@@ -35,19 +48,35 @@ final class AlphaModel implements AutoCloseable {
   /** 当前工具请求的响应。网络可重试错误与明确拒绝分开处理。 */
   record ToolReply(JsonNode body, int status) {}
 
-  /** 使用 EXEC 端点，工具协议不叠加旧 JSON 模式。 */
+  /** JDK 21 的请求超时不能单独约束慢响应正文，另以单调时钟限制整个调用。 */
   ToolReply toolRequest(ObjectNode body, long millis) throws InterruptedException {
+    if (millis <= 0) return new ToolReply(null, 408);
     if (endpoint == null) return offlineTool(body);
+    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
     var request = HttpRequest.newBuilder(endpoint.uri()).timeout(Duration.ofMillis(millis))
         .header("Content-Type", "application/json")
         .header("Authorization", "Bearer " + endpoint.secret())
         .POST(HttpRequest.BodyPublishers.ofString(Json.str(body.put("model",endpoint.model())))).build();
-    HttpResponse<String> response;
-    try { response = http.send(request, HttpResponse.BodyHandlers.ofString()); }
-    catch (IOException failure) { return new ToolReply(null,503); }
-    if (response.statusCode()!=200) return new ToolReply(null,response.statusCode());
-    try { return new ToolReply(AlphaMcpSession.parse(response.body()),200); }
-    catch (IOException malformed) { return new ToolReply(Json.obj(),200); }
+    if (deadline - System.nanoTime() <= 0) return new ToolReply(null, 408);
+    var pending = http.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+    try {
+      var response = pending.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+      if (response.statusCode() != 200) return new ToolReply(null, response.statusCode());
+      JsonNode parsed;
+      try { parsed = AlphaMcpSession.parse(response.body()); }
+      catch (IOException malformed) { parsed = Json.obj(); }
+      return deadline - System.nanoTime() <= 0 ? new ToolReply(null, 408) : new ToolReply(parsed, 200);
+    } catch (TimeoutException timeout) {
+      pending.cancel(true);
+      return new ToolReply(null, 408);
+    } catch (InterruptedException interrupted) {
+      pending.cancel(true);
+      throw interrupted;
+    } catch (ExecutionException failed) {
+      return new ToolReply(null, failed.getCause() instanceof HttpTimeoutException ? 408 : 503);
+    } catch (CancellationException failed) {
+      return new ToolReply(null, 503);
+    }
   }
 
   /** 离线模型只根据本次可见工具和冻结输入选择单个调用，复用正式校验和提交。 */

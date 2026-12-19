@@ -18,6 +18,8 @@
 
 成功获取本地排他访问、校验配置并通过握手后，stdout 首行输出一个 UTF-8 JSON 对象 `{type:"ready", character_id, stream_id}`，随即开始接收入站行。下文的大括号是字段说明，线上使用标准 JSON 双引号。每一行请求恰有一行响应；诊断写入 stderr。输入 EOF 停止接新事件，结束或持久保留已接收的工作，正常退出码为 0。配置、目录或启动握手失败时无 ready、无事件投递，非零退出。stderr 末行给出 `{type:"fatal",code,field}`，依次使用 `INVALID_CONFIG`、`LOCAL_STORAGE_UNAVAILABLE` 或第 2 节的错误码。field 指出失败字段或环节，不带原文和凭据。
 
+当前版本还要求 `interactionProtocol=alpha-tools/1`，详见[现行工具协议](alpha-mcp/01-alpha.md)。宿主应持续读取 stdout 与 stderr。正常 EOF 按序排空回执。stdout 断开、单次写入或退出排空等待达到 10 秒，或 256 行缓冲队列满且 100 毫秒内仍无空位时，会话以非零状态结束，stderr 报告 `OUTPUT_UNAVAILABLE` 和字段 `stdout`。未收到回执的请求可能已落账。恢复时沿用原事件或动作 ID 对账。
+
 ## 2. 健康握手与流身份
 
 入口是用普通服务凭据请求 `GET /v2/health`。就绪条件为 HTTP 200、`status=TEXT_READY`、整数 `api_major=2`、`character_id` 等于配置、合法 UUID `stream_id`、非负整数 `head_seq`，以及 `capabilities` 至少含 `durable_ingest`、`read_refs`、`audience_reads`、`author_grants`。Memory 端以成对的 `grantAccountId`、`grantAccessTokenEnv` 启用作者授权，渠道凭据应与普通凭据分开。健康响应只声明能力；实际写入源和授权请求仍分别由对应路由校验。

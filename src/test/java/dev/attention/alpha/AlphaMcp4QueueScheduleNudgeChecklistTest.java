@@ -36,19 +36,13 @@ class AlphaMcp4QueueScheduleNudgeChecklistTest {
     void deferCurrentSchedulesWakeAndDirectedBranchDeliversReminder(@TempDir Path tempDir) throws Exception {
         try (Stage3AMockMemoryV2Server mem = new Stage3AMockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
              AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
-            String nowIso = Instant.now().toString();
-            // 首次处理：对“2秒后提醒我交表”（8 个 Unicode 码点）提交一次预约，2 秒后唤醒。
+            // 相对时间从消息接收时刻算起，不能把启动 JVM 和握手耗时计入提醒窗口。
             cloud.enqueueForeground(toolCallResponse(cloud.nextCallId(), "defer_current", Map.of(
                     "request", Map.of("start", 0, "end", 8),
-                    "after_seconds", 2,
+                    "after_seconds", 5,
                     "lead_seconds", 0)));
-            // 到点唤醒后的第二步：核对工具白名单不含 defer_current / finish_without_reply，随后 reply_current。
-            cloud.enqueueForeground(req -> {
-                assertFalse(req.toolNames().contains("defer_current"), "已唤醒的提醒不得再次推迟");
-                assertFalse(req.toolNames().contains("finish_without_reply"), "到点提醒分支不得静默结束");
-                assertTrue(req.toolNames().contains("reply_current"));
-                return toolCallResponse(cloud.nextCallId(), "reply_current", Map.of("text", "到点了，该交表啦。"));
-            });
+            cloud.enqueueForeground(toolCallResponse(
+                    cloud.nextCallId(), "reply_current", Map.of("text", "到点了，该交表啦。")));
 
             Path modelCfg = writeMcpModelConfig(tempDir, cloud.chatUrl());
             Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
@@ -57,18 +51,31 @@ class AlphaMcp4QueueScheduleNudgeChecklistTest {
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
                 assertEquals("ready", harness.readStdoutJson(TIMEOUT).path("type").asText());
 
+                Instant received = Instant.now();
+                String nowIso = received.toString();
                 String eventId = harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(
-                        groupReceiveNode("m-m4-defer", "2秒后提醒我交表", nowIso, nowIso)),
+                        groupReceiveNode("m-m4-defer", "5秒后提醒我交表", nowIso, nowIso)),
                         TIMEOUT).path("event_id").asText();
 
-                // 先确认进入 SCHEDULED 或最终唤醒至 QUEUED 并送出提醒正文。
+                JsonNode scheduled = pollProgress(harness, eventId,
+                        n -> "SCHEDULED".equals(n.path("interaction").path("outcome").asText()), TIMEOUT);
+                assertEquals("SCHEDULED", scheduled.path("interaction").path("outcome").asText());
+                assertEquals("empty", harness.sendAndReadJson(nextSendJson(), TIMEOUT).path("type").asText());
                 JsonNode queued = pollProgress(harness, eventId,
                         n -> "QUEUED".equals(n.path("interaction").path("outcome").asText()),
                         Duration.ofSeconds(15));
                 assertEquals("QUEUED", queued.path("interaction").path("outcome").asText());
+                assertFalse(Instant.now().isBefore(received.plusSeconds(5)));
+                var calls = cloud.requestsForBranch("foreground");
+                assertEquals(2, calls.size());
+                var tools = calls.getLast().toolNames();
+                assertFalse(tools.contains("defer_current"), "已唤醒的提醒不得再次推迟");
+                assertFalse(tools.contains("finish_without_reply"), "到点提醒分支不得静默结束");
+                assertTrue(tools.contains("reply_current"));
 
                 JsonNode next = harness.sendAndReadJson(nextSendJson(), TIMEOUT);
                 assertEquals("到点了，该交表啦。", next.path("content").asText());
+                assertEquals("empty", harness.sendAndReadJson(nextSendJson(), TIMEOUT).path("type").asText());
 
                 harness.closeStdin();
                 assertEquals(0, harness.waitForExit(TIMEOUT));

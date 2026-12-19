@@ -30,6 +30,7 @@ final class AlphaTestSupport {
 
     static Map<String, String> defaultConfig(String dataDir, String memoryBaseUrl) {
         Map<String, String> props = new LinkedHashMap<>();
+        props.put("interactionProtocol", AlphaMcpTestSupport.PROTOCOL);
         props.put("dataDirectory", dataDir);
         props.put("memoryBaseUrl", memoryBaseUrl);
         props.put("characterId", CHARACTER_ID);
@@ -44,7 +45,7 @@ final class AlphaTestSupport {
     static Path writeConfig(Path configPath, Map<String, String> props) throws IOException {
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, String> entry : props.entrySet()) {
-            sb.append(entry.getKey()).append('=').append(entry.getValue()).append('\n');
+            sb.append(entry.getKey()).append('=').append(entry.getValue().replace("\\", "\\\\")).append('\n');
         }
         Files.writeString(configPath, sb.toString(), StandardCharsets.UTF_8);
         return configPath;

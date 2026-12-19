@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -28,12 +29,20 @@ class AlphaStage2CriticalAndTimeBoundaryTest {
     @Test
     void preemptsInFlightNormalExecutionImmediatelyForEligibleCriticalEvent(@TempDir Path tempDir) throws Exception {
         try (Stage2MockMemoryV2Server mem = new Stage2MockMemoryV2Server(TOKEN_VALUE, GRANT_TOKEN_VALUE, CHARACTER_ID);
-             Stage2MockCloudServer cloud = new Stage2MockCloudServer()) {
+             AlphaMcpMockCloudServer cloud = new AlphaMcpMockCloudServer()) {
             CountDownLatch entered = new CountDownLatch(1);
             CountDownLatch release = new CountDownLatch(1);
-            cloud.holdFirstExecute(entered, release);
+            cloud.enqueueForeground(req -> {
+                entered.countDown();
+                try { release.await(15, TimeUnit.SECONDS); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                return AlphaMcpMockCloudServer.toolCallResponse(
+                        cloud.nextCallId(), "reply_current", Map.of("text", "迟到的普通回复"));
+            });
+            cloud.setBranchFallback("foreground", req -> AlphaMcpMockCloudServer.toolCallResponse(
+                    cloud.nextCallId(), "reply_current", Map.of("text", "优先回复")));
 
-            Path modelCfg = writeCloudModelConfig(tempDir, cloud.url());
+            Path modelCfg = writeCloudModelConfig(tempDir, cloud.chatUrl());
             Path cfg = writeConfig(tempDir.resolve("alpha.properties"),
                     stage2Config("state", mem.baseUrl(), "cloud", modelCfg.getFileName().toString()));
             try (AlphaProcessHarness harness = AlphaProcessHarness.start(cfg, tempDir, stage2Env())) {
@@ -42,7 +51,7 @@ class AlphaStage2CriticalAndTimeBoundaryTest {
                 ObjectNode norm = receiveNode("group", ALLOWED_GROUP_ID, "100001", "m-norm-hold",
                         "2026-12-07T04:00:00Z", "2026-12-07T04:00:01Z", "普通执行中任务", null);
                 harness.sendAndReadJson(AlphaProcessHarness.MAPPER.writeValueAsString(norm), TIMEOUT);
-                assertTrue(entered.await(10, TimeUnit.SECONDS), "普通任务应已进入在途 execute 调用");
+                assertTrue(entered.await(10, TimeUnit.SECONDS), "普通任务应已进入在途模型调用");
 
                 // 在普通执行仍阻塞时投递显式 isCritical=true 的已到点加急事件。
                 ObjectNode crit = receiveNode("group", ALLOWED_GROUP_ID, "100001", "m-crit-now",
@@ -60,11 +69,13 @@ class AlphaStage2CriticalAndTimeBoundaryTest {
                 // 首个可拉取的出站动作应属于加急事件，旧在途调用不得抢先提交。
                 JsonNode firstSend = harness.sendAndReadJson(nextSendJson("group", ALLOWED_GROUP_ID), TIMEOUT);
                 assertEquals("send", firstSend.path("type").asText());
+                assertEquals("优先回复", firstSend.path("content").asText());
                 assertTrue(firstSend.path("action_key").asText().startsWith(critEventId));
 
-                release.countDown();
                 harness.closeStdin();
                 assertEquals(0, harness.waitForExit(TIMEOUT));
+            } finally {
+                release.countDown();
             }
         }
     }
