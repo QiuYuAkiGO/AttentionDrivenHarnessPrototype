@@ -23,6 +23,9 @@ Attention Harness · Java 21
 alpha    --config FILE
 vrlite   --actor EXE --identity-dir DIR [--chat TEXT] [--grab PROP] (invite via stdin)
 vrlite   --bridge EXE [--grab PROP | --chat TEXT | --status ACTION_ID]
+vrlite   --body TEXT [--provider ollama [--model NAME] | --provider cloud [--config FILE]]
+         or --body-plan FILE (validated ardy_motion arguments)
+         [--python EXE] [--out NEW_DIR] [--body-actor EXE --identity-dir DIR] (invite via stdin)
 serve    [--port 8765] [--provider mock|cloud] [--config FILE] [--profile serial|production|demo]
 replay   [--case ID] [--mode both|boundary|interrupt] [--out DIR]
          [--recording trace.jsonl] [--provider mock|cloud] [--config FILE]

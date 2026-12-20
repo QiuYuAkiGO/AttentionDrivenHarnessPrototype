@@ -1,6 +1,8 @@
 # VRlite 联调
 
-使用 JDK 21 在项目根目录执行 `.\mvnw.cmd "-Dtest=VrliteTest" package`。下面的 PowerShell 示例路径需要换成本机文件。两个入口互斥，失败时不会自动切换身份。只指定可信的本地可执行文件。
+需要语言模型控制头、手和行走时，见 [ARDY 身体控制与可视化回放](vrlite-body.md)。身体 Actor、原版 Actor 和角色桥接分别启动，失败时不会自动切换身份。
+
+使用 JDK 21 在项目根目录执行 `.\mvnw.cmd "-Dtest=VrliteTest,VrliteBodyTest" package`。下面的 PowerShell 示例路径需要换成本机文件。只指定可信的本地可执行文件。
 
 ## 无头 Actor（当前可用的 VRlite 侧工具）
 
@@ -42,4 +44,4 @@ java -jar target/attention-harness.jar vrlite --bridge C:\VRlite\bridge.exe --st
 
 写入超时可能只发出了部分 JSON 行。客户端会放弃该管道并结束桥接子进程，避免向半行数据追加查询、交还控制权或重复动作。此时动作结果未知。重新连接后，只有确认仍为原会话时才用原动作 ID 查询状态。
 
-当前覆盖单次命令。未接入 Alpha 自动决策、持续控制、事件订阅、移动转向或独立松手。真实配对、错误码、参数与权限字段需等客户端发布后联调。
+角色 API 桥接当前覆盖单次命令。该桥接未接入 Alpha 自动决策、持续控制、事件订阅、移动转向或独立松手。真实配对、错误码、参数与权限字段需等客户端发布后联调。

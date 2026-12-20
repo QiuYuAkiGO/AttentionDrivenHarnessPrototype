@@ -4,7 +4,7 @@
 
 ## 启动本次原型
 
-VRlite 接入请看[无头 Actor 与角色 API 草案联调](docs/vrlite.md)。独立的 `vrlite` 子命令不改变 Alpha 的默认适配器。
+VRlite 已接入[语言模型工具调用与 ARDY 身体控制原型](docs/vrlite-body.md)。用 `vrlite --body "原地挥右手并点头"` 可生成离线全身回放。指定身体 Actor 后可进房验证头和双手的位姿。[原有无头 Actor 与角色 API 草案联调](docs/vrlite.md)仍可用。独立的 `vrlite` 子命令不改变 Alpha 的默认适配器。
 
 克隆后使用 JDK 21 构建。初次运行可用 `--provider mock` 在本地体验。使用云模型时，复制 [config.example.properties](config.example.properties) 为 `attention.local.properties`，设置 `ATTENTION_KEY_FILE` 指向自己的密钥文件。
 

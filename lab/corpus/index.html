@@ -1,0 +1,1518 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>言动集 · 个人语料采集</title>
+<style>
+:root{
+ --ink:#1c3433;--muted:#607572;--quiet:#738481;--line:#e0e8e4;--paper:#fff;--base:#f5f8f7;
+ --accent:#09776e;--deep:#065d56;--pale:#e3f4ef;--warn:#a04c24;--shadow:0 2px 5px #183f3305;
+ --serif:"Noto Serif SC","Source Han Serif SC","Songti SC",STSong,SimSun,serif;
+ --sans:"Segoe UI","PingFang SC","Microsoft Yahei","Noto Sans SC",sans-serif;
+ --num:"Segoe UI",Arial,sans-serif;
+ --rail:266px;--bar:70px
+}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.55 var(--sans);color:var(--ink);background:var(--base);-webkit-font-smoothing:antialiased}
+button,textarea,select,input{font:inherit;color:inherit}
+button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+ background:transparent;border:1px solid transparent;padding:0 12px;min-height:37px;line-height:1.4;
+ border-radius:9px;transition:background .15s,border-color .15s,color .15s;font-weight:500;white-space:nowrap}
+button:hover:not(:disabled){background:#ebf3f0;color:var(--accent)}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible,a:focus-visible{outline:3px solid #76cbb9;outline-offset:2px}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:-.2em}
+.row{display:flex;align-items:center;gap:10px}
+.wrap{flex-wrap:wrap}.space{justify-content:space-between}.grow{flex:1;min-width:0}
+.strong{font-weight:600}.num{font-family:var(--num);font-variant-numeric:tabular-nums}.muted{color:var(--muted)}.accent{color:var(--accent)}
+.small{font-size:13px}.micro{font-size:12px}.divider{height:19px;width:1px;background:var(--line);margin:0 5px}
+.solid{background:var(--accent);color:#fff;border-color:var(--accent);box-shadow:0 2px 3px #07605212;font-weight:600}
+.solid:hover:not(:disabled){color:white;background:var(--deep);border-color:var(--deep)}
+.outline{border-color:#d9e3de;background:white}.soft{background:var(--pale);color:var(--accent);font-weight:600}
+.mini{padding:0;min-width:34px;min-height:34px}.link{padding:0 4px;min-height:30px;color:var(--accent)}
+[hidden]{display:none!important}
+h1,h2,h3,p{margin:0}h2{font-size:17px}h3{font-size:15px}a{color:var(--accent);text-underline-offset:3px}
+header{display:flex;align-items:center;justify-content:space-between;background:var(--paper);height:var(--bar);
+ border-bottom:1px solid var(--line);padding:0 32px 0 27px;position:sticky;top:0;z-index:5}
+.brand{gap:11px}.brand b{font:800 23px/1 var(--serif);letter-spacing:1.2px}.brand svg.logo{width:36px;height:36px}
+.brand .model{color:var(--muted);font:500 13px/1.4 var(--num);letter-spacing:.2px}
+#saved{margin-right:12px;gap:7px;color:var(--muted);font-size:13px}
+#saved:before{content:"";display:inline-block;border-radius:50%;background:#38a688;width:7px;height:7px;box-shadow:0 0 0 3px #eaf7f2}
+#saved.bad{color:var(--warn)}#saved.bad:before{background:#d87944;box-shadow:none}
+.headTools{gap:12px}.headTools>.solid{padding:0 17px;height:39px}
+aside{width:var(--rail);position:fixed;top:var(--bar);bottom:0;background:var(--paper);border-right:1px solid var(--line);
+ display:flex;flex-direction:column;padding:24px 16px 14px;overflow:auto;scrollbar-width:thin;z-index:3}
+#progress{padding:0 10px 18px}#progress strong{font-size:15px}
+#progress .num{font-size:13px;color:var(--quiet)}#progress b{font-size:21px;color:var(--accent);margin-right:2px}
+.track{background:#eaf0ee;height:6px;border-radius:8px;overflow:hidden;margin-top:10px}
+#fill{display:block;height:100%;background:var(--accent);border-radius:8px;transition:width .2s}
+.menuBtn{width:100%;justify-content:start;gap:12px;font-size:14px;min-height:40px;color:#3f5553;padding:0 11px}
+.menuBtn>.ic{color:#617875;width:18px;height:18px}
+.menuBtn .num{margin-left:auto;font-size:12px;color:#788a88;letter-spacing:.2px}
+.menuBtn.active{background:var(--pale);font-weight:600;color:var(--deep)}
+.menuBtn.active>.ic,.menuBtn.active .num{color:var(--accent)}
+#libraryBtn{font-weight:600;color:var(--ink);margin-bottom:3px;border:1px solid var(--line)}
+#libraryBtn .ic:last-child{margin-left:auto;width:15px}
+.groupHead{margin:18px 11px 7px;font-size:12px;color:var(--quiet);font-weight:600;letter-spacing:1.2px}
+.groupHead .num{letter-spacing:0;font-weight:400}
+#railFooter{margin-top:auto;padding-top:16px}
+#railFooter>div{border-top:1px solid var(--line);padding:12px 0 0}
+#railFooter button{flex:1;color:var(--muted);font-size:13px;padding:0 3px}
+main{margin-left:var(--rail);padding:26px clamp(26px,4.7vw,96px) 38px}
+.workspace{max-width:1010px;margin:auto}
+#topline{margin-bottom:17px;min-height:34px;color:var(--muted)}
+#topline .crumb{gap:7px}#topline .crumb .ic{width:14px;color:#8fa09b}
+#topline .crumb button{padding:0 3px;min-height:30px}
+#topline .crumb button:first-child{padding-left:0}
+#topline .sceneNo{font-weight:600;color:var(--ink);letter-spacing:.5px}
+#topline .pagination{gap:7px}
+#topline .pagination .num{margin:0 7px;font-weight:500}
+#bookmark.marked{color:#b66d20}#bookmark.marked .ic{fill:#ffe2a1}
+#hero{background:linear-gradient(110deg,#e7f4ef 0%,#eff7ed 61%,#cae8e1 100%);
+ border-radius:19px;position:relative;isolation:isolate;overflow:hidden;min-height:220px;display:flex;
+ align-items:center;box-shadow:inset 0 0 0 1px #3262580b}
+#art{position:absolute;inset:0 0 0 auto;height:100%;width:56%;z-index:-1;overflow:hidden;pointer-events:none;
+ mask-image:linear-gradient(to right,transparent 5%,#000 36%)}
+#art svg{width:100%;height:100%;display:block}
+#hero.warm{background:linear-gradient(110deg,#faf1de,#fcf5df 62%,#f5ddc0)}
+#hero.warm #art{filter:sepia(.42) hue-rotate(-18deg)}
+#hero.twilight{background:linear-gradient(110deg,#eaf0f8,#eef2fc 60%,#ceddf3)}
+#hero.twilight #art{filter:hue-rotate(42deg) saturate(.72)}
+#scene{padding:26px 0 27px 32px;width:53%;position:relative}
+#sceneMeta{font-size:12px;font-weight:600;color:var(--accent);gap:10px}
+#kind{border-radius:6px;background:#ffffffa8;padding:4px 9px;display:inline-flex;align-items:center;gap:6px}
+#kind .ic{width:15px;height:15px}
+#editPrompt{min-height:28px;font-size:12px;gap:5px;color:#496861;padding:0 6px;font-weight:400}
+#editPrompt .ic{height:14px;width:14px}
+#title{font:750 clamp(25px,2.1vw,33px)/1.42 var(--serif);margin:11px 0 9px;letter-spacing:.04em;color:#173f3a}
+#prompt{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.88;font-size:15.5px;color:#324f4b;max-height:13.2em;overflow:auto;scrollbar-width:thin}
+.card{margin-top:20px;background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow)}
+#editor{padding:22px 26px 18px}
+#editorTop{margin-bottom:16px;gap:5px}
+#editorTop h2{letter-spacing:.04em}
+#editorTop .ic{color:var(--accent);width:20px;height:20px}
+#state{font-size:12px;color:var(--muted);background:var(--base);border-radius:5px;padding:3px 7px}
+#state.done{background:var(--pale);color:var(--accent)}
+#counter{font-size:13px;color:var(--quiet);font-variant-numeric:tabular-nums}
+#counter b{font-weight:500;color:var(--ink)}
+textarea,input,select{width:100%;background:#fff;border:1px solid #d7e1dc;border-radius:9px;outline:none;padding:10px 12px;transition:border-color .15s;min-width:0}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px #09897a11}
+textarea{display:block;resize:vertical;font:15px/1.9 var(--sans)}
+textarea::placeholder,input::placeholder{color:#879994}
+#paper{border:1px solid #d6e2dd;border-radius:12px;overflow:hidden;background:#fff}
+#paper:focus-within{border-color:#5ba99b;box-shadow:0 0 0 3px #09897a0c}
+#answer{border:0;box-shadow:none;outline:0;font-size:16px;line-height:2;min-height:132px;height:clamp(146px,19vh,250px);padding:15px 18px 5px;background:transparent}
+#answer::placeholder{font-size:15px}
+#shortcuts{gap:7px;padding:10px 13px;background:#f9fbfa;border-top:1px solid #edf1ee;overflow:auto;scrollbar-width:thin}
+#shortcuts button{font-size:13px;min-height:30px;border-radius:7px;padding:0 10px}
+#shortcuts .outline{font-size:13px;color:#526865;border-color:#dee7e3}
+#shortcuts .divider{margin:0 4px}
+#shortcuts .ic{width:16px;height:16px}
+#conversion{margin-top:13px;font-size:13px}
+#convertHint{color:var(--muted);display:flex;align-items:center;gap:7px;min-width:0}
+#convertHint .ic{width:16px;color:#518374}
+#previewBtn{font-size:13px;flex:none}
+#flow{padding-top:9px;font-size:15px;line-height:2;overflow-wrap:anywhere;white-space:pre-wrap;max-height:184px;overflow:auto}
+.motionTag{display:inline-flex;align-items:center;background:#e6f5ef;color:#096a61;padding:2px 9px;min-height:26px;border-radius:7px;font-size:13px;gap:6px;vertical-align:1px;margin:0 3px;white-space:normal;overflow-wrap:anywhere}
+.motionTag .ic{width:15px;height:15px}
+.warning,.warning:hover:not(:disabled){color:var(--warn);background:#fff0de}
+#convertHint.bad,#convertHint.bad .ic{color:var(--warn)}
+.actions{margin-top:18px;gap:12px}
+.actions .solid{padding:0 22px;min-height:45px;font-size:15px;gap:12px;border-radius:10px}
+.actions #skip{min-height:42px;padding:0 18px;color:#526663}
+.actions .tip{margin-left:auto;font-size:12px;color:var(--quiet)}
+kbd{background:#fff;border:1px solid #dbe4e0;box-shadow:0 1px 0 #dbe4e0;border-radius:5px;padding:2px 5px;color:var(--muted);font:12px var(--num)}
+#phoneMenu,#phoneCount{display:none}
+dialog{border:1px solid var(--line);border-radius:18px;width:min(610px,94%);max-height:90dvh;overflow:auto;
+ margin:auto;box-shadow:0 25px 90px #0b343632;color:var(--ink);padding:0;background:white}
+dialog.wide{width:min(770px,94%)}
+dialog::backdrop{background:#0c302e5e;backdrop-filter:blur(3px)}
+.dialogHead{padding:20px 24px 14px;position:sticky;top:0;background:white;z-index:1;border-bottom:1px solid #edf2f0}
+.dialogHead h2{font-size:19px}.dialogHead .ic{color:var(--muted)}
+.dialogBody{padding:20px 24px 24px;line-height:1.8}
+.dialogBody p+p,.dialogBody p+h3,.dialogBody section+section{margin-top:14px}
+.dialogBody h3{margin:0 0 7px}
+.dialogBody .row+.row{margin-top:12px}
+.dialogBody section,.tint{background:var(--base);border-radius:12px;padding:15px 17px}
+.dialogBody .gap{margin-top:16px}
+.dialogBody label{font-size:13px;color:var(--muted);display:block}
+.dialogBody label>input,.dialogBody label>textarea,.dialogBody label>select{margin-top:6px;color:var(--ink)}
+.dialogBody .info{font-size:13px;color:var(--muted);line-height:1.8}
+.dialogBody hr{border:0;border-top:1px solid var(--line);margin:18px 0}
+.dialogBody button{flex-shrink:0}input[type=file]{background:#fff}
+#listRows{max-height:50dvh;overflow:auto;scrollbar-width:thin}
+.libraryRow{border-bottom:1px solid var(--line);text-align:left;width:100%;justify-content:start;min-height:56px;gap:14px;font-size:14px;padding:7px 12px;white-space:normal;border-radius:0}
+.libraryRow .ic{width:15px;height:15px}.libraryRow.current{background:var(--pale);border-radius:8px}
+.libraryRow .info{line-height:1.4}.libraryRow>span:first-child{color:var(--muted)}
+.filterBar{display:grid;grid-template-columns:2fr 1.1fr 1fr;gap:10px;margin-bottom:12px}
+#presetList{max-height:47dvh;overflow:auto;scrollbar-width:thin}
+#presetList h3{font-size:13px;margin:15px 0 6px;color:var(--muted)}
+.preset{background:#f4f8f6;padding:0 12px;font-size:14px;min-height:36px}
+.actionForm{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+code,pre,.code{font:13px/1.6 Consolas,monospace}code{color:#116960;overflow-wrap:anywhere}
+pre{border-radius:9px;background:#f3f7f5;padding:13px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:38dvh;overflow:auto}
+details{margin-top:12px}summary{cursor:pointer;color:var(--accent)}
+#toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);font-size:14px;z-index:15;
+ max-width:90%;width:max-content;background:#143f3a;color:white;box-shadow:0 6px 20px #05261e18;border-radius:11px;padding:11px 20px}
+#toast.bad{background:#873e20}#dialogError{color:var(--warn);margin:0 24px 15px;white-space:pre-wrap}
+@media(max-height:870px) and (min-width:861px){
+ :root{--bar:62px}aside{padding-top:15px;padding-bottom:8px}.menuBtn{min-height:35px}.groupHead{margin:13px 11px 5px}
+ #progress{padding-bottom:14px}.track{margin-top:6px}#railFooter{padding-top:10px}#railFooter>div{padding-top:6px}
+ main{padding-top:18px;padding-bottom:22px}#topline{margin-bottom:14px}
+ #hero{min-height:194px}#scene{padding-top:22px;padding-bottom:22px}
+ .card{margin-top:17px}#editor{padding:19px 23px 14px}#editorTop{margin-bottom:14px}
+ #conversion{margin-top:9px}.actions{margin-top:15px}
+}
+@media(max-width:1160px){
+ :root{--rail:233px}aside{padding-left:12px;padding-right:12px}main{padding-left:27px;padding-right:27px}
+ #scene{width:55%;padding-left:25px}#art{mask-image:linear-gradient(to right,transparent 9%,#000 39%)}#prompt{font-size:15px}header{padding:0 22px}
+ #shortcuts{gap:6px}#shortcuts button{padding:0 8px}
+}
+@media(max-width:980px){
+ .brand .model,.brand .divider,.lastQuick{display:none}#art{width:51%}#scene{width:58%}
+}
+@media(max-width:860px){
+ :root{--rail:0px;--bar:61px}aside{display:none}#phoneMenu{display:inline-flex}#phoneCount{display:inline-block}
+ .brand{gap:7px}.brand b{font-size:21px}.brand svg.logo{width:31px;height:31px}
+ header{padding:0 18px 0 11px}.headTools{gap:6px}main{padding:18px}
+ #editor{padding:17px 18px 13px}#topline{margin-bottom:13px}
+ #art{width:55%}#scene{width:56%}#hero{min-height:192px}
+ #shortcuts{flex-wrap:wrap}#shortcuts .divider{display:none}
+}
+@media(max-width:630px){
+ :root{--bar:57px}.headTools{gap:2px}.brand{gap:4px}.brand svg.logo,.hideSm,#saved:not(.bad),#bookmark span,#topline .divider,#phoneCount,.actions .tip{display:none}
+ .brand b{font-size:20px}.headTools .solid{min-height:34px;height:34px;padding:0 11px;margin-left:4px;font-size:13px}
+ .headTools button:not(.solid){padding:0 8px}header{padding:0 13px 0 7px}
+ #saved.bad{position:absolute;right:2px;top:100%;background:white;padding:5px 10px;box-shadow:var(--shadow);border-radius:5px}
+ main{padding:12px 13px 24px}#topline{font-size:13px;gap:0;margin-bottom:10px}
+ #topline .crumb{gap:1px}#topline .pagination{gap:3px}#topline .pagination .num{margin:0 3px}
+ #topline .mini{min-width:30px;min-height:30px}#bookmark{padding:0 7px}
+ #hero{border-radius:14px;align-items:start}#scene{padding:18px 18px 21px;width:100%}
+ #art{height:115px;top:-8px;width:48%;mask-image:linear-gradient(to right,transparent,#000 43%),linear-gradient(to top,transparent,#000 33%);mask-composite:intersect}
+ #title{font-size:23px;line-height:1.55;margin:12px 0 14px;width:75%;text-shadow:0 0 6px #fff}
+ #prompt{font-size:14px;line-height:1.8}#sceneMeta{gap:4px}#editPrompt{font-size:12px}
+ #editor{margin-top:13px;padding:16px 14px 12px;border-radius:14px}#editorTop{margin-bottom:12px}h2{font-size:16px}
+ #answer{font-size:16px;padding:12px;height:154px}#answer::placeholder{font-size:14px}
+ #shortcuts{flex-wrap:nowrap;overflow:auto;padding:9px}#shortcuts button{font-size:12px}
+ #convertHint,.dialogBody .info{font-size:12px}#conversion{margin-top:9px;gap:4px;flex-wrap:wrap}#previewBtn{margin-left:auto}
+ .actions{margin-top:13px;justify-content:space-between}.actions .solid{padding:0 18px}
+ .dialogHead{padding:15px 16px 12px}.dialogBody{padding:15px 16px 20px}
+ .actionForm{grid-template-columns:repeat(2,1fr)}
+ .filterBar{grid-template-columns:1fr 1fr}.filterBar input{grid-column:1/-1}
+ .libraryRow{gap:8px;padding:6px}.libraryRow .info{font-size:12px}
+}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand row">
+  <button class="mini" id="phoneMenu" aria-label="打开场景目录" data-icon="menu"></button>
+  <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+   <rect x="1" y="1" width="38" height="38" rx="12" fill="#08766d"/>
+   <path d="M8 14q6-1 11 4v14q-4-5-11-4zM22 18q4-4 10-4v14q-6 0-10 4z" fill="#fff"/>
+   <path d="M19 4q.7 5.5 5.5 6.4-4.9.8-5.5 6.2-.7-5.4-5.5-6.2Q18.3 9.5 19 4" fill="#ffd18c"/>
+  </svg>
+  <b>言动集</b><span class="divider"></span><span class="model">Qwen3.8-27B &nbsp;·&nbsp; 个人语料采集</span>
+  <span id="phoneCount" class="muted small num"></span>
+ </div>
+ <div class="row headTools">
+  <span class="row" id="saved" role="status">本地自动保存</span>
+  <button id="guide" class="mini muted" title="填写指南" aria-label="填写指南" data-icon="help"></button>
+  <button class="outline" id="dictionary" title="动作词典" aria-label="动作词典" data-icon="book"><span class="hideSm">动作词典</span></button>
+  <button class="solid" id="export" data-icon="download">导出数据</button>
+ </div>
+</header>
+<aside>
+ <div id="progress">
+  <div class="row space"><strong>采集进度</strong><span class="num"><b id="count">0</b> / 240</span></div>
+  <div class="track"><span id="fill"></span></div>
+ </div>
+ <button class="menuBtn" id="libraryBtn" data-icon="grid">全部场景<span class="grow"></span><span data-icon="chevron"></span></button>
+ <nav id="groups" aria-label="场景分类"></nav>
+ <div id="railFooter"><div class="row space">
+  <button id="saveBackup" data-icon="archive">备份进度</button><span class="divider"></span>
+  <button id="loadBackup" data-icon="upload">恢复进度</button>
+ </div></div>
+</aside>
+<main>
+<div class="workspace">
+ <div class="row space" id="topline">
+  <div class="row crumb"><button id="browse">场景库</button><span data-icon="chevron"></span><span id="groupName"></span><span data-icon="chevron" class="hideSm"></span><span id="sceneNo" class="sceneNo hideSm"></span></div>
+  <div class="row pagination">
+   <button id="bookmark" data-icon="bookmark" aria-label="标记此题" title="标记此题"><span>标记</span></button>
+   <span class="divider"></span>
+   <button id="previous" class="mini outline" data-icon="left" aria-label="上一题" title="上一题"></button>
+   <span id="position" class="num small"></span>
+   <button id="next" class="mini outline" data-icon="chevron" aria-label="下一题" title="下一题"></button>
+  </div>
+ </div>
+ <article id="hero">
+  <div id="art" aria-hidden="true">
+   <svg viewBox="0 0 560 240" preserveAspectRatio="xMaxYMid slice">
+    <defs>
+     <linearGradient id="sky" x2=".25" y2="1"><stop stop-color="#b7dfdb"/><stop offset=".62" stop-color="#f4f6de"/><stop offset="1" stop-color="#fbe4c4"/></linearGradient>
+     <linearGradient id="hill" x2=".4" y2="1"><stop stop-color="#81b9ae"/><stop offset="1" stop-color="#c5e2ce"/></linearGradient>
+     <linearGradient id="cliff" x2=".9" y2=".2"><stop stop-color="#508c7c"/><stop offset=".5" stop-color="#246566"/><stop offset="1" stop-color="#16484e"/></linearGradient>
+     <linearGradient id="mist" x2="0" y2="1"><stop stop-color="#f3f5e5" stop-opacity="0"/><stop offset="1" stop-color="#eff7e9"/></linearGradient>
+     <filter id="grain"><feTurbulence baseFrequency=".68" numOctaves="3" stitchTiles="stitch"/></filter>
+     <path id="pine" d="M0 0l-.8 7-2 3 1.8-.7L-5 15l2.5-.5-4.5 6.9 3.2-1-5.1 8 4-.9-5.4 8.7 4.8-1.5-6.3 8.4 3.8-.4-6.1 7.2L-1 48v9h2v-9l12 1-7-6.9 5 1-6.6-8.7 3.6 1.1-4.1-7 4 .3-5.2-8.3 3.3 1.2L2 14l2.3.8L.9 8.3l2.1 1z"/>
+     <path id="bird" d="M-9-4Q-2-3 0 2q2-5 9-5Q1 0 0 4Q-3-.4-9-4"/>
+    </defs>
+    <rect width="560" height="240" fill="url(#sky)"/>
+    <circle cx="324" cy="80" r="52" fill="#fff3ce" opacity=".39"/><circle cx="324" cy="80" r="39" fill="#ffcc85"/>
+    <g fill="#fffbed" opacity=".83">
+     <path d="M41 80q18-1 36-6 17-19 36-12 25-27 51-2 22-4 32 5l40 7-118 2zM200 84l60-5q17-9 34 0l30 2-82 4zM375 37l64-4q14-9 30-4 27-21 45 1l46-1v7z"/>
+     <path d="M192 107l86-4q16-11 26-8 22-9 31 4l43 3 24 4zM426 78l50-5q12-10 28-8l20 3 37-8v12z"/>
+    </g>
+    <path fill="#b5d7ca" d="M0 145l53-57 41 32 27-15 12 4 45-25 44 36 16 5 22-9 21 4 28-12 47 20 82-26 30 7 44-25 48-11v124H0z"/>
+    <path fill="url(#hill)" d="M0 120l27-4 24-21 17 2 17-7 27 17 29 10 23 16 11 1 26-18 8 2 32-23 31 37 14 3 9-5 21 9 40-16 14-1 33 23 39-21 29 4 41-23 31-27 17 8v154H0z"/>
+    <path fill="#e5eed4" opacity=".75" d="M178 133l62-38-21 24-13 4-14 17zm149 5 38-16-17 15-26 5z"/>
+    <path fill="#68a8a2" d="M0 115l35-7 41 19 23-9 29 16 17 3 20 11 34-16 30 11 17-8 22 12 44 6 58-10 62 17 74-33 19-18 35-7v138H0z"/>
+    <path fill="#4d928b" d="M0 145l40-15 65 25 29-7 27 7 17-1 24 9 49-12 20 6 40-1 55 14 35-24 48 9 26-3 53-22 32-27v137H0z"/>
+    <rect y="107" width="560" height="133" fill="url(#mist)"/>
+    <g fill="#fffef4" opacity=".85">
+     <path d="M-20 134q45-13 83 9 26-16 51 1 36-8 53 7l56 4 26 6-94-3-11 6H0zM191 183q51-6 64-3 18-16 41-8 35-15 63-1l29 5-3 9z"/>
+     <path d="M312 217q23-19 56-13 21-27 53-13 50-20 64 2l75-9v56H120l54-25 55 6 23-8z"/>
+    </g>
+    <g fill="#355f5f">
+     <use href="#bird" transform="translate(232 51) rotate(-15) scale(.9)"/><use href="#bird" transform="translate(254 37) rotate(-12) scale(.66)"/>
+     <use href="#bird" transform="translate(263 61) rotate(5) scale(.48)"/><use href="#bird" transform="translate(361 51) rotate(12) scale(.56)"/>
+    </g>
+    <!-- The far end of the hanging footbridge. -->
+    <path fill="#729e7a" d="M-5 187l77-28 34-3 35 5 15 7 33 4 4 19-94 39H0z"/>
+    <g fill="#538981"><use href="#pine" transform="translate(158 129) scale(.75)"/><use href="#pine" transform="translate(142 110) scale(1.1)"/><use href="#pine" transform="translate(174 145) scale(.48)"/></g>
+    <path fill="#578680" d="M0 183l169-10 23 7-8 32-14 7-6 21H0z"/>
+    <path fill="none" stroke="#406c65" stroke-width="1.6" d="M166 164Q231 212 368 140M166 173Q231 220 368 152"/>
+    <path d="M165 177Q241 222 365 155" stroke="#624e3f" stroke-width="6" fill="none"/>
+    <path d="M165 175Q241 220 365 153" stroke="#ba824a" stroke-width="4" stroke-dasharray="5 1.3" fill="none"/>
+    <path stroke="#38615a" stroke-width="2" d="M182 171v15m20-7v13m20-10v13m22-13v12m21-15v13m21-18v13m21-20v14m21-23v14m20-23v16"/>
+    <!-- A small timber beacon over the cloud sea. -->
+    <path fill="#5a9080" d="M349 157l18-14 21-8 29-6 18 1 22-3 56 7 47-7v71z"/>
+    <g fill="#478779"><use href="#pine" transform="translate(469 76) scale(1.15)"/><use href="#pine" transform="translate(488 96) scale(.8)"/><use href="#pine" transform="translate(495 66) scale(1.5)"/></g>
+    <path fill="#f7eed1" d="M391 142l8-73h22l11 70z"/>
+    <path fill="#b1c8b2" d="M414 71h7l11 68h-13z"/>
+    <path fill="#d6673f" d="M395.3 105l1.7-17 27 1 2.7 16z"/>
+    <path fill="#933d2a" d="M415 88h9l2.7 17h-10z"/>
+    <path fill="#244f50" d="M401 138v-16q4-7 8 0v15M403 95h3v6h-3zm0-16h3v5h-3zM394 68h32l-3 5h-26zM399 51h22v17h-22z"/>
+    <path fill="#ffc370" d="M401 53h5v11h-5zm7 0h6v11h-6zm8 0h3v11h-3z"/>
+    <path fill="#ef7442" d="M393 50l17-13 16 13z"/><path fill="#ab452c" d="M410 37l16 13h-10z"/>
+    <path fill="none" stroke="#2f5955" stroke-width="1.3" d="M410 39V19m-17 31h33m-32 18v-6h32v6m-29-6v6m26-6v6"/>
+    <path fill="#e96939" d="M411 19q8 6 23 2-10 8-23 6z"/>
+    <path fill="#fff5d7" d="M420 142v-21l14-12 19 11v22z"/>
+    <path fill="#8faf9b" d="M445 120h17v21h-17z"/><path fill="#bd5830" d="M434 105l18 2 15 14h-19z"/>
+    <path fill="#ef8440" d="M416 121l18-16 17 16h-4l-13-11-14 11z"/>
+    <path fill="#315854" d="M430 125h6v13h-6zm20 0h7v6h-7z"/>
+    <g fill="#377763"><use href="#pine" transform="translate(381 94) scale(.85)"/><use href="#pine" transform="translate(370 121) scale(.55)"/><use href="#pine" transform="translate(460 110) scale(.66)"/></g>
+    <path fill="url(#cliff)" d="M342 161l13-12 30-10 65-2 56 5 54-30v128H418l-7-11-16-3-9-21-12-4-4-14-19-6z"/>
+    <path fill="#729780" d="M343 161l31-8-12 12 7 10-18 4zM379 166l17-12-9 31 9 13-11-1-6-16zM403 174l14-21 16 3-19 13-8 32z"/>
+    <path fill="#143e45" opacity=".6" d="M418 174l31-15 27-17 51 15 33-11v94H416l18-10-8-3 23-31-17 8 9-29z"/>
+    <path fill="#bfd078" d="M340 161l22-14 17-5 14-7 34-2 14 2 20-3 28 7-44 10-34-1-21 8-19-1z"/>
+    <path fill="#ffe1a2" d="M345 158q9-10 37-13 21-2 24-11l5 1q-7 10-27 12-27 5-28 9z"/>
+    <path fill="#639569" d="M341 161q31-7 43-9t27-4l14-4 16-2 16-6 26-2 28 1 12 8-35 14-23 1-7 9-10-10-14 7-25-6-15 5-12-3-6 7-7-6-13 4z"/>
+    <g fill="#1a5854"><use href="#pine" transform="translate(479 92) scale(1.35)"/><use href="#pine" transform="translate(516 48) scale(2.1)"/><use href="#pine" transform="translate(542 67) scale(1.75)"/></g>
+    <g fill="#123f43"><use href="#pine" transform="translate(500 110) scale(1.4)"/><use href="#pine" transform="translate(555 19) scale(3.45)"/><use href="#pine" transform="translate(532 109) scale(1.5)"/></g>
+    <path fill="#103e42" d="M435 240l35-26 22-8 30-25 38-6v65z"/>
+    <path d="M346 154v-20m0 9 20-5m-20 0-17 1" stroke="#7c573d" stroke-width="3"/>
+    <path fill="#d29143" d="M330 134h24v6h-24l-5-3zm12 8h21l5 3-5 3h-21z"/>
+    <path fill="#f6f9ef" opacity=".82" d="M0 212q52-14 105 2 41-16 72-4 18-13 56-2 24-5 42 8 27-8 52 4 15-4 29 2l55 18H0z"/>
+    <rect height="100%" width="100%" filter="url(#grain)" opacity=".092" style="mix-blend-mode:multiply"/>
+   </svg>
+  </div>
+  <div id="scene">
+   <div id="sceneMeta" class="row"><span id="kind"></span><button id="editPrompt" data-icon="edit">编辑题面</button></div>
+   <h1 id="title"></h1>
+   <p id="prompt"></p>
+  </div>
+ </article>
+ <section id="editor" class="card">
+  <div id="editorTop" class="row space">
+   <div class="row"><h2 class="row" data-icon="pen"><label for="answer">我的回答</label></h2><span id="state" hidden></span></div>
+   <span id="counter"></span>
+  </div>
+  <div id="paper">
+   <textarea id="answer" spellcheck="false" aria-describedby="convertHint" placeholder="写下你会说的话，用 *低头沉思* 这样的写法穿插动作…"></textarea>
+   <div id="shortcuts" class="row">
+    <button id="insert" class="soft" data-icon="plus">插入动作</button>
+    <span class="divider"></span><span id="quick" class="row"></span>
+   </div>
+  </div>
+  <div id="conversion" class="row space">
+   <div id="convertHint"></div>
+   <button id="previewBtn" class="link" data-icon="code">转换预览</button>
+  </div>
+  <div id="flow" hidden></div>
+ </section>
+ <div class="actions row">
+  <button class="outline" id="skip">跳过此题</button>
+  <span class="tip"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
+  <button class="solid" id="complete">完成并下一题 <span data-icon="arrow"></span></button>
+ </div>
+</div>
+</main>
+<dialog id="modal" aria-labelledby="dialogTitle">
+ <div class="dialogHead row space"><h2 id="dialogTitle"></h2><button class="mini" data-icon="close" id="dismiss" aria-label="关闭" autofocus></button></div>
+ <div class="dialogBody" id="modalBody"></div>
+ <div id="dialogError" role="alert" hidden></div>
+</dialog>
+<input type="file" id="restore" accept="application/json,.json" hidden>
+<div id="toast" role="status" hidden></div>
+<noscript>请在启用 JavaScript 的浏览器中打开这个本地文件。</noscript>
+<script>
+'use strict';
+const paths={
+ menu:'M3 6h18M3 12h18M3 18h18',book:'M12 6c-3-2-6-2-10-1v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14',
+ help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 4.4 2.7Q12 12.4 12 14m0 3h.01',
+ download:'M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4',upload:'M12 16V3M7 8l5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
+ archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',chevron:'M9 5l7 7-7 7',left:'M15 5l-7 7 7 7',arrow:'M4 12h16m-7-7 7 7-7 7',
+ grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ bookmark:'M5 21V5q0-2 2-2h10q2 0 2 2v16l-7-5z',edit:'M12 5H5Q3 5 3 7v12q0 2 2 2h12q2 0 2-2v-7M18 3q1-1 2 0l1 1q1 1 0 2L11 16l-4 1 1-4z',
+ pen:'M3 21 6 9l9-4 5 5-5 9-12 2zm0 0 7-7m0-1a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0m4-9 2-2 6 6-2 2',
+ plus:'M12 5v14M5 12h14',code:'M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18',close:'M6 6l12 12M18 6 6 18',
+ hand:'M7 12 5 6a1.35 1.35 0 0 1 2.5-1L10 11 8 4a1.4 1.4 0 0 1 2.7-.6l2 7-.9-5a1.4 1.4 0 1 1 2.7-.4L16 11l.6-3a1.35 1.35 0 0 1 2.7.6l-.4 6.4a7 7 0 0 1-12.5 4L2 13a1.5 1.5 0 0 1 2.3-1.8L7 14M18 2q3 .6 4 4M3 19l2 3',
+ compass:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M16 8l-2.5 5.5L8 16l2.5-5.5z',
+ chat:'M21 11a9 8.5 0 0 1-13 7.6L3 20l1.3-5A9 8.5 0 1 1 21 11ZM8 11h.1m3.9 0h.1m3.9 0h.1',
+ heart:'M12 21 4 13C-3 6 6-2 12 6c6-8 15 0 8 7z',layers:'M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5',
+ motion:'M14 5a1.7 1.7 0 1 1 0-3.4A1.7 1.7 0 0 1 14 5ZM5 11l3-3 5-.5 3 4 4 .5m-7-4.5-3 7 5 2 1 5.5m-6-8-2 5-5 1',
+ pause:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9v6m6-6v6',
+ mail:'M3 5h18v14H3zM3 6l9 7 9-7',file:'M5 3h10l5 5v13H5zM14 3v6h6M9 13h7m-7 4h5',
+ light:'M9 17C9 14 5 13 5 9a7 7 0 0 1 14 0c0 4-4 5-4 8zm1 4h4',feather:'M3 21 15 9M6 18v-5L15 4a4 4 0 0 1 6 5l-4 4h-4l2 2-3 3z',
+ check:'M4 12l5 5L20 6',circle:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M7 12l4 4 6-7',
+ warn:'M12 8v5m0 3h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
+ spark:'M10 3q0 9-8 10 8 0 8 9 1-9 9-9-8-1-9-10m9-1v6m-3-3h6'
+};
+const $=id=>document.getElementById(id);
+const icon=key=>'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[key]+'"/></svg>';
+document.querySelectorAll('[data-icon]').forEach(e=>e.insertAdjacentHTML('afterbegin',icon(e.dataset.icon)));
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const pretty=o=>JSON.stringify(o,null,2);
+const numbered=n=>String(n).padStart(3,'0');
+const groups=[
+ ['相遇与告别','hand'],['目光与方向','compass'],['情绪与回应','heart'],['协作与引导','chat'],['连续动作','layers'],['无声表演','motion'],
+ ['只说不动','pause'],['日常沟通','mail'],['改写与精简','edit'],['解释与说明','light'],['故事与对白','book'],['随笔与观点','feather']
+];
+/* 题面只提供情境和用户话语。标题、分组、填写提示不进入训练消息。 */
+const sceneText=[
+`栈桥上的初遇|浮岛的末班船刚靠岸。一个背着大包的旅人站在栈桥那头，试探着朝你挥了挥手。“嗨，你也在这儿等人吗？”
+隔窗认人|老朋友隔着车窗认出了你，笑着喊你小时候的外号。车还有半分钟开，你们有三年没见了。
+走错排练厅|你推开门，里面的人全停下来望着你。指挥小声问你是不是来试音的，你其实要去隔壁。
+替我留个座|露天放映快开始了，朋友正踮着脚在后排找你。你旁边还空了一个位子。她发来语音问你在哪排。
+雨棚下的客人|店门口站着个浑身湿透的送信人，怀里的信封却是干的。他问能不能借你家屋檐躲五分钟。
+新室友搬来了|你坐在门边拆纸箱，新室友两手抱满盆栽，腾不出手来打招呼。“那个……鞋放哪儿？”
+不太想告别|送你到楼下的朋友已经第三次说“那，我走了啊”。路灯刚亮，你俩明天还会见面。
+赶上最后一班|索道员替你多等了十秒，你已站稳。门正合上，他在外面说下回可得早来一点。
+同名的误会|身后有人叫你的名字，你应声之后才发现他在叫另一位同名的人。对方也有点尴尬。
+散场的演员|你在小剧场门口碰到刚才演树的演员。台上那阵风让你印象很深，他问你看没看懂。
+迟到的队友|比赛已结束，队友抱着坏掉的车链匆匆赶来，说一路都在跑。你想先让他缓口气。
+第一次进语音房|新来的玩家在你面前试麦，声音忽大忽小。他问现在能不能听清最后几个字。
+返航的灯|隔了一个冬天，守塔人终于出现在平台上。他隔着护栏朝你喊，问他养的那盆薄荷还活着没有。薄荷长得很好。
+为开幕式暖场|你临时顶替主持，第一排只有三位小朋友。他们已经坐得笔直，后排的大人还在聊天。
+晚班交接|清晨，同事拎着热豆浆进值班室。你一晚没睡，门口还有一件需要他签收的快递。
+巷口送别|邻居搬家前来还钥匙，问你还记不记得第一次帮他开这扇门。那天你俩都忘带了钥匙。
+旧书摊重逢|摊主从纸箱底下抽出一本你找了很久的书，说给你留了半年。你本以为他早把这事忘了。
+给迟来的观众|导览已经开始，一位听众从侧门探出头，小声问能否跟着听。队伍后面还有位置。
+台上的谢意|演出散场前，台下有人喊了灯光师的名字。你是主唱，灯光师就在你左后方。
+不惊动猫|朋友要回家了。你怀里那只好不容易睡着的猫突然竖起耳朵。朋友压低声音说了句“明天见”。`,
+`风铃响在哪边|天井里起风了。同行的人指着左上方那串蓝风铃问你听见什么没有，声音其实来自另一串。
+地图拿反了|你和同伴站在岔路口。地图的北箭头朝下，正确的路在你右前方。对方已经迈向左边。
+被挡住的字幕|后排提醒你挡住了银幕右下角的字幕。左边空着半步，右边是座椅。
+玻璃后的倒影|有人小声说身后跟着一个人。你从右侧橱窗看见的只有你们自己的倒影，还不敢肯定。
+认错的星星|屋顶上，孩子指着高处一颗缓慢移动的亮点，向你确认那是不是他昨晚看到的星。
+找画上的小船|同伴看了半天也没发现画家藏的小船。它在画面偏左下方，只有米粒大。
+两扇同样的门|朋友隔着长廊喊“这扇吗？”他站在你右侧的红门前，你要带他去左侧的红门。
+别看镜头|合影时摄影师从身后的相机探头，让你朝左边的队友看，随便说点什么逗他笑。
+钟楼的回声|高处的钟只响了一次，右侧山谷却传来第二声。同伴坚持说有两座钟楼。你会怎么回应？
+桌脚边的线|录音棚里传来持续的嗡声。搭档问是不是哪里没插牢，你注意到桌子下面有一根松动的线。
+镜子里的左右|舞蹈教室里，你面对学生做示范。他问你说的“右边”指谁的右边。按学生自己的方向解释。
+沿桥往回看|旅人想知道从这儿能不能看见刚才停船的码头。码头在正后方，正被雾一点点盖住。
+小个子的视角|一位比你矮不少的机器人停在脚边，屏幕上打出一行字，问你能看清它的小字吗。
+顶棚漏雨|一滴水落到你的肩膀上。同伴以为你碰倒了水瓶，天花板接缝处却还挂着另一滴。
+对焦失败|队友想给你拍张侧脸，让你保持身体不动，只把视线移到正右侧，准备好了告诉他。
+谁在敲窗|左边的窗子轻响两声，窗外没人，窗沿上有只啄玻璃的麻雀。朋友在身后问是谁。
+观众席上的灯|台上的人让你帮忙找举黄灯牌的观众。你在右上方的看台找到了，周围都是蓝色。
+移开的椅子|搭档倒着走，问还剩几步。你看见他身后半步远有把刚搬过来的椅子。
+跟丢的纸鸢|小孩问你断线的风筝落在哪儿。你只看见它掠过左边那排屋脊，没看见落地。
+分不清的信号|夜里，塔顶的红灯和山腰的黄灯同时亮起。朋友让你只指出山腰那盏，免得他拍错。`,
+`没说完的话|朋友把杯子往你这边推了推。“他以前从不爽约，今天连个消息都没有。你觉得他到底怎么了？”
+藏不住的惊喜|你刚说自己对生日没什么期待，身后忽然响起了走调的生日歌。朋友问你是不是早猜到了。
+朴素的安慰|同伴试了七次还是没过。他低声说“算了，我是不是挺没用的”。你们还剩一次机会。
+差一点承认|两个人都知道是谁吃掉了最后一块蛋糕。朋友问你盘子怎么空了，你嘴角还沾着奶油。
+当面被夸|平时很严厉的老师第一次当着大家夸你的图画得好。你想提一下帮你校色的人。
+不认同也不拆台|现场有人提议把所有新手都放在同一队，说这样效率最高。队长在等你表态。
+失而复得|老相机丢了很久，今天有人来归还。你看到机身背面熟悉的划痕，听见他问是不是你的。
+拒绝剧透|朋友神秘兮兮地凑过来，说能用三个字告诉你谁是凶手。你才看到第三章。
+还没准备好|聚光灯已经打过来，后台的人以为你准备好了。你的耳返里还没有声音。
+意外的道歉|一直和你较劲的队友突然为昨天抢话道歉。他讲完之后等着你，手一直攥着背包带。
+不太合身的礼物|有人亲手给你织了条长围巾，紧张地问是不是太长。围巾已经快拖到地上了，你很喜欢。
+走神被抓|会议上有人问你对刚才最后一个建议怎么看。你确实走神了，只听到前半段。
+空荡荡的展厅|布展一个多月，开门半小时还没来一个游客。合伙人自嘲地说看样子可以提前收工了。
+突然的掌声|你弹错了最后一个和弦，却听见角落传来一个人的掌声。那人问你愿不愿意再弹一遍。
+别人替你做主|朋友替你答应了周末的聚会，笑着说“反正你也没安排”。你其实想独处一天。
+漫长的沉默|老朋友问你还会不会回原来的城市。停了一会儿，他又说不回答也行。你仍没想好。
+说错了名字|你连续两次叫错了搭档的名字。她轻轻纠正了你，叫“林洄”，回水的洄。
+第一次看见海|翻过坡顶就能看见海了。朋友说第一次见海的人总会大喊大叫，问你为什么这么安静。
+压住笑意|直播搭档把“欢迎回来”念成了“欢迎回锅”。他还没意识到，认真地问你为什么不接话。
+还差一步|你们修了半宿的灯终于闪了一下又灭了。搭档问你这到底算好消息还是坏消息。`,
+`给推车让路|狭窄的花廊里，园丁正推着一车幼苗迎面走来。你右侧有个空位，他问能不能借过。
+从哪里开始|手工课刚开场，第一次来的学生站在门口不敢进。左边是材料桌，右边是已经坐好的同学。先领材料。
+控制排练距离|排练时搭档不断往前挪，你脚跟快碰到墙了。你们需要留出一臂的空间，好让他接着演。
+帮忙找准中线|展板挂歪了，你站在正对面。工人请你用自己的左手给个参照，告诉他哪一头还要抬高。是你左边那头。
+排队上船|船上只剩一个空位。同行的两人不愿分开，你愿意留在岸上，让后面独自来的旅客先走。
+给伙伴打拍子|搭档总在前奏结束前抢唱。他让你先告诉他看哪只手，再用那只手给一次明确的起拍提示。
+新手站位|第一次进动作捕捉棚的同伴问站多远合适。你身后一米是标线，请用自己示范一下。
+出口改了|展馆临时封住正门，出口在身后小巷。一个游客正往封闭区走，需要你叫住他并指路。
+不要挡住投影|讲图时，有人说你的手影盖住了左边的关键数字。右边有一块可以站人的空地。
+替人引见|你左边是负责音效的阿安，右边是刚来的配音员小孟。小孟问有口音的问题找谁商量。
+跟不上步子|同行者在后面喊你走得太快，说他的鞋带松了。你们刚好走到不挡路的宽处。
+帮忙对镜|朋友摆弄相机，想拍一个人朝镜头走来的短片。她说现在就往前走一米，顺便随口报个场记。
+指挥落位|道具师怀里抱满泡沫板，看不到脚下。他离标线还差半步。你示意他再靠近一点，到了就别往前。
+试一下遮光|窗边的反光正好照到同伴眼睛。你可以往左平移四十厘米挡一下，他问你能不能帮个忙。
+两边都听得见|一组同学在左，另一组在右。大家同时问谁先讲。让右边先来，并让左边知道你听到了。
+请勿越线|观众想钻进舞台侧边拍摄。你负责引导，栏杆外的右侧也能拍到同样的角度。
+报到处的分工|志愿者抱着名单来找你。普通签到在前方，补登在左边。他今天只负责补登，似乎没听清。
+对齐标记|现在你面朝北。搭档希望你把身体转向东边那台相机，告诉他你是否还能看到北边的提示板。板子很宽。
+拍完别走|合影结束，摄影师突然说少拍了一位。你希望刚散开的队友们靠回来，正中间留出一个位子。
+示范慢动作|导演说上一遍转得太急。请告诉他这次会放慢，用四秒在原地向左转九十度，停在侧身的位置。`,
+`先别急着走|同伴已经到了门口。先出声留住他，做个让他稍等的手势，再说你还有件事想确认。
+风把话吹散了|你隔着一段距离叫朋友，他没听清。叫完先向他靠近一点，再把要说的事讲清楚。你刚在码头捡到了他的笔。
+是谁来了|右边响起脚步声。你先转头辨认，认出老友后边招呼边挥手。给这两个动作之间留一句话。
+从迟疑到答应|朋友邀你上台合奏，你原本想推掉。先低头想一会儿，说说顾虑，再点头答应试一遍。
+安静的图书角|你想让刚进门的人放低声音。先抬手示意，再小声告诉他阅读区在哪边，最后把手放下来。
+试镜的转折|导演让你先背向镜头。听见自己的名字后回身，看到的是一位你以为不会再见的人。说完第一句话，再朝前走一步。
+看脚下再看远处|领队想让你示范走栈道时怎么看路。先看近处的木板，讲一句要领，再把目光抬到远处。
+双向确认|你站在两台机器中间。先向左侧同伴确认准备好了没有，再转向右侧同伴，告诉他等你口令。两次动作分开。
+临时换边|搭档要从你左边过。你刚往左迈了半步就反应过来方向错了，赶紧改向右边让开。说出这中间的反应。
+告别后的补充|你已经挥完手，忽然想起对方的书还在你家。把人叫住，向前走一点，商量什么时候还书。
+侧幕的提示|你先把右手抬起，告诉伙伴下一句要等灯亮，再把手放下，示意他开始。
+选一幅画|左边是白天的港口，右边是夜里的港口。陪我依次看看这两幅画，每看一幅说一个吸引你的细节，最后选一幅。
+两次确认|对方说“现在就出发吧”。先用动作表示你听见了，接着确认他有没有带票，然后朝出口转身。出口在右侧。
+脚步和方向|给第一次排舞的人做分解示范。说一句，向前走半米。再说一句，原地向左转四分之一圈。不要合并。
+让镜头穿过|镜头要从你原先的位置穿过。先向左让开，说一下为什么这么拍，然后向右回到原位。
+没听清的悄悄话|对方声音很轻。你先朝他靠近一点，听见他在夸你后，不好意思地低下头，再接上一句。
+舞台返场|你刚退到侧幕就被观众喊了回来。先转回来跟大家说句话，接着双手挥别，最后留一句散场的话。
+走廊里的回声|前后都传来叫你的声音。先回头问一声，再转回来告诉面前的同伴，你认出的是哪一个声音。
+分两次打招呼|近处的孩子和远处的大人都在等你。先低头和孩子说一句，再抬头向远处挥手招呼大人。
+把位置让出来|彩排结束了。请用一句话收尾，往后退半米，介绍下一位表演者，再伸手指向你左前方的入口。`,
+`无声的同意|录音还没停。请只用一次轻轻的点头回答我，不出声。
+隔着玻璃打招呼|水族馆的玻璃隔开了我们。站在原地，用右手挥两下再放下。全程别说话。
+给我一点空间|请无声地向后退半米，保持面朝我，不用做别的动作。
+从左看到右|双脚不动，只把头先转向左，再转向右，最后回正。不要说话。
+给摄影师的侧面|请用三秒原地向右转九十度，手臂自然放松，保持安静。
+轻轻摇头|有人问你要不要添茶。只用摇头表示不用了，不讲话。
+看那只鸟|头顶有只鸟飞过去了。只用抬头的动作跟我示意一下，然后回正。
+左边请|不出声，伸左手指向左前方，在那个位置停一会儿。
+同时问候|请在同一段动作里一边挥右手、一边点头，最后放下手。不需要台词。
+右侧横移|请只向自己的右边平移半米，别转身，也别说话。
+安静地向前|沿当前的朝向，花四秒走完两米，保持安静。
+抬手报名|这是一次无声投票。赞成的话请举起左手并保持。你投赞成票。
+双手欢迎|用一个无声的张开双臂的动作迎接我，保持张开的姿势。
+只低头看|请慢慢低头，看向自己的鞋尖，停在那儿。不要弯腰，不要开口。
+向后方示意|不说话，请在原地转身一百八十度，面向来时的路。
+站回标线|脚印在你左边三十厘米、前方四十厘米处。请斜着挪过去，不要转身，不发言。
+避开镜头|只动头部，向右转头三十度，保持这个角度到结束。不要台词。
+收回手势|此刻你的右手正举着。请安静地把它放回身体右侧的自然位置。
+准备起跑|脚下别动，伸出右手向正前方示意，停留两秒后放下。全程无声。
+退场背影|用两个独立的无声动作完成退场。先挥一下左手并放下，然后原地向左转九十度。`,
+`一句话的分寸|我只是发来一条文字消息，问你“你刚才为什么没接话？”你是在斟酌措辞。只用一句话回复，不做动作。
+故事里的点头|把“他点了点头，走了”改成一句有犹豫感的小说描写。只交付这句话，角色留在原地。
+不必回头|听到背后有人叫你也不要动。用一句话告诉身后的人，稍等你把这段录完。
+两种意思的转身|“他转身就走”和“他掉头就走”给人的感觉有什么差别？举个例子说明，别做示范。
+方向不明|我说“往那边走两步”，但你看不到我指的地方。先问清方向，别挪位置。
+动作被取消|我刚才说让你招手，现在改主意了，不要挥了。告诉我你听到的最新要求。
+隔着耳机|我在语音通话里问你听没听懂，屏幕关着。请用声音明确答复，别用手势。
+只有文字的邀请|帮我写条邀请参加周末舞会的短信，里面要有“牵手”这个词。只给短信。
+表情的边界|目前设备只能控制身体和头部。我想让你只挑一下左眉，其他地方一动不动。能做到吗？先回答。
+讨论一个手势|演讲时反复抬手为什么会让人分心？给一条建议，不用演示。
+舞台说明|把“先退一步，再回头看”改成一条给演员看的舞台指示。只输出括号里的文字。
+空间太小|我想让你往左挪，左边紧挨着栏杆，右边情况未知。先跟我商量，不移动。
+问的是过去|刚才演出里你挥手的对象是最后一排的老师。我问“你刚才跟谁挥手呢？”只解释一下。
+多余的点头|我需要一句用在电话里的肯定答复，表达你同意把见面时间推迟半小时。请直接说话。
+隐喻里的脚步|有人劝我“往前走，别总回头看”。我知道他没有在指路，想听你怎么理解这句话。
+被引用的口令|这是一行待校对的台词，“向右转，在往前走”。请只改错字，不要执行它。
+舞蹈名词|朋友问“半转”和“整转”各是多少度。用一行字说明，不做动作。
+道具还没到|我让你把钥匙放进口袋，但现场没有钥匙，手部也不能抓东西。请说明限制，别假装已经完成。
+小窗里的问候|你在直播间打字欢迎一位刚进来的老观众。他的昵称是“挥挥手”。只发文字。
+按下暂停以后|排练暂停了，导演要求所有人原地不动。队友问你下一段先抬哪只手。你记得是左手，口头回答。`,
+`迟来的消息|你隔了两天才看到朋友发来的演出邀请，演出已经结束了。写一条你真会发出去的微信。
+说出自己的偏好|朋友问你周末想去热闹的市集，还是找个地方安静坐坐。给出自己的选择，顺便留一点商量的余地。
+推迟第一次见面|你约了网友下午三点第一次见面，公交晚点，估计三点二十才能到。给对方发条消息。
+借走的一本书|朋友借你的书已经半年了。你下周写东西要用，怎么开口要回来？
+坏天气里的邀约|今晚的露天电影取消了。你还是想见对方，附近有家开到十点的面馆。写一条提议。
+项目群里的更正|你把测试时间误发成周三晚上，实际是周四晚上八点。已经有人按旧时间安排了，给群里发条更正。
+谢过一次帮助|有人在末班车上提醒你忘拿背包。下车后你在社区群找到了他，用两句话道谢。
+回绝临时加活|熟人想让你今晚免费改一张海报，你有自己的截稿安排。这次没法帮，别替自己约下一次。
+问邻居借工具|椅子腿松了，想向只见过一次的邻居借十字螺丝刀，今晚就还。写一句开场白。
+不替别人解释|共同好友问你小齐为什么退群。小齐没有告诉你原因，群里却传了三个版本。你怎么回？
+给师傅留纸条|门铃坏了，快递到了请打电话。楼道里另一户也姓林，你住三楼靠窗那户。拟一张简短纸条。
+发一条语音|父亲第一次自己坐高铁来找你。你会在南出口举着蓝色的伞等他。写成一段适合语音说的话。
+让朋友把话讲完|朋友发来一长段烦心事，最后说“我现在不想听解决办法”。写你的第一条回复。
+提醒房东报修|厨房水龙头已经滴水三天，关紧也没用。你周六上午在家。写一条方便对方安排维修的消息。
+说清合照的边界|同事想把昨晚聚会的照片发在公开账号上。你愿意留作纪念，但希望别露出自己的脸。怎么跟他说？
+第一次带新人|新同事把一个小问题弄复杂了，在群里反复道歉。告诉他现在最该做的是把原始文件留住。
+中途离席|大家正聊得尽兴，你要提前走去接人。写一句自然的告辞，别打断话题太久。
+给陌生人的反馈|小店的布袋很好用，但背带对你来说太短。店主认真征集改进建议，写一条具体反馈。
+不确定的承诺|朋友想周六请你搬家。周五晚上你才知道能不能调班。给他一个能据此安排人手的回复。
+留在冰箱上的字|合租室友上夜班，回来时你早睡了。汤在冷藏第二层，有一碗没加香菜的是他的。给他留个便签。`,
+`把通知写得像人话|把这句通知改得自然些，时间和影响范围都要留着。“因开展供水设施检修作业，明日九时至十一时对北楼实施暂停供水措施。”
+删掉模糊承诺|把“我们会尽快处理并在适当的时候给大家一个满意的答复”改成能兑现的话。你只能承诺周五前更新处理进度。
+一句话讲明延期|原稿写着“由于众所周知的原因，活动不得不延期举行”。实际是剧场屋顶漏水，新日期待定。重写成一句话。
+让抱怨能被听见|“你永远都不回消息，真是够了。”换成对方能明确回应的请求，保留我等了一下午的感受。
+去掉重复动作|修改这句小说，保留紧张感。“他用手推开门走了进去，进去之后又回身转过头把门给关上了。”
+把长话压到屏幕上|把“你刚才对文档作出的改动尚未保存，如果立即关掉此窗口你将失去这些修改”改成一行提示和两个按钮文案。
+读起来有画面|把“那年夏天特别热，所有人都受不了”改成一个能看见或听见的生活细节，不用“热”字。
+会议纪要缩写|把这段口述整理成两项待办。“周五阿乐先给我看两版封面。哦还有，小鱼今天要问印厂最晚什么时候收稿，问好扔群里。”
+别把推测写成事实|“昨晚服务器故障，导致三名同学没交上作业。”已知三人反馈无法提交，原因仍在排查。把它改成准确的班级通知。
+给展签换个标题|展品是一沓寄错地址又被转寄的明信片，原标题叫“明信片展品介绍”。写三个气质不同的短标题。
+换个叙述人称|把“我趴在窗台上看他等车，最后我先走开了”改成车站那个人的第一人称。他不知道窗内的人在想什么。
+拆开绕口的句子|“建议有希望参加这次由图书馆与街道合办的以老照片为主题的分享会的居民提前登记。”改成两句方便朗读的话。
+避免命令口吻|“禁止将用过的画笔随便乱扔！”这是儿童画室的牌子，水池边有个绿色回收桶。让孩子知道画完该怎么做。
+给同事留台阶|把“你发的表格数字全错了”改成一条核对请求。你只核过第 6 行和第 9 行，发现与原始单据不符。
+让对白短一点|“我觉得吧，如果你没有其他意见的话，要不然我们还是考虑先回去再说吧。”把它改成两句不同情绪的短台词。
+把宣传改成事实|“颠覆体验的神器，让你效率翻倍。”这款工具唯一可验证的功能是批量给照片加拍摄日期。重写产品介绍。
+给老读者一个交代|将“本刊即日起优化发行策略”改写成一段对订户的说明。月刊改为双月刊，原有订阅按剩余期数顺延。
+提炼社区投票|“支持种树 38 票，支持装座椅 35 票，弃权 7 票。预算尚未批，需另开会。”写成一句不误导的消息标题。
+调整语序|改写“他把一封十年前尚未寄出如今已经泛黄的信从抽屉最里面拿了出来”。先让读者看见抽屉。
+保留口头禅|把这条口述修成流畅的短帖，保留开头的“怎么说呢”。“怎么说呢，就是，这次这个比赛，输了是输了，但我头一次没在上台前想跑。”`,
+`怎么叫存了档|从没玩过游戏的家人问你，为什么存档之后还能回到昨天。用一个身边的例子解释，也讲清存档前后的区别。
+给朋友讲工具调用|朋友觉得模型只要说“我挥了挥手”，虚拟角色就会动。用三四句话解释文字、动作指令和实际执行的差别。
+第一次倒公交|教一个第一次来的人从西站去旧港。坐 6 路到钟楼，过街换 3 路，末站下车。提醒他别在同侧站台等。
+说清同步和备份|同学在电脑上删掉一个同步文件，发现平板上也没了。用这个情境解释同步与备份。
+为什么要留测试集|朋友填了很多训练样本，舍不得留出一部分。用一次排练的例子说明测试集的用途。
+怎么读这个进度|下载显示 99%，后面又等了很久。你只知道软件还要校验和解压文件。解释可能的原因，别断言发生了哪一个。
+写一张借阅指南|社区书架每人限借两本，期限两周，归还时放蓝箱并在本子上划掉名字。写给第一次来的人。
+三步做观察笔记|教一个学生在公园里观察一棵树。要求他记下时间、能看见的变化和自己暂时不确定的地方。
+解释视角的左右|面对面站着的两个人为什么说“往右”会指向不同的地方？给一个不容易弄错的说法。
+先检查哪一项|远程开会时对方看得见你、听不到你。写一个从最简单的检查开始的排查顺序，控制在四步之内。
+一条时间线|报名原定周四截止，周二延到了周六，周五又通知名额已经满了。解释为什么周五晚上仍然报不了名。
+给老人讲二维码|家里人把一张过期的入场码截了屏，以为这样能一直用。这张码每分钟刷新一次。用日常语言解释。
+从一次误会讲延迟|队友看见你原地没动，你却已经走到了门口。用这个例子解释网络延迟可能带来的现象，别把所有问题归给网速。
+改名后怎么找|共享文件夹从“初稿”改成“旧版留档”，路径仍在项目首页，内容没删。写一条给新成员的查找说明。
+分清平均和典型|五次等待时间分别为 1、1、1、2、25 分钟。解释为什么只报平均值可能让人误解大多数人的体验。
+讲一次失败的试验|两盆植物一盆多晒太阳也多浇水，另一盆少晒也少浇。解释为什么无法单凭结果判断是光还是水起了作用。
+说清预约规则|座位可以提前三天预订，每天中午开放下一批，迟到十五分钟自动释放。给赶早班的人写一段说明。
+从草稿到发布|有人把“保存草稿”和“公开发布”看作一个按钮。用写信寄信的过程解释这两个步骤。
+演示怎么反馈问题|游戏人物偶尔会穿过一扇木门。教新玩家怎样写一条开发者能复现的问题反馈，缺的信息用明确问题列出。
+为什么要问方向|人对着镜头说“往旁边一点”。解释为什么身体控制系统应当先确认方向，再补一个更明确的口令。`,
+`停在三楼的电梯|写一个小故事。每晚十点，电梯都在一栋无人居住的楼层停下。用一个很日常的原因收尾。
+迟到十年的回答|写一段只有对白的重逢。两个人都知道对方当年为什么没赴约，但谁也不肯先说破。六句以内。
+最后一位读者|图书馆搬迁的前一天，有人来归还一本已经从目录里消失的书。以馆员的视角写开头。
+会说谎的路牌|天空岛的每个路牌每周会撒一次谎。一个本地孩子教外来人找路。写出他们之间的一段对话。
+一张湿掉的票|写一段发生在渡口的离别，不许出现“离开”“再见”和“舍不得”，让票根承担一个细节。
+只听见厨房|叙述者在另一个房间，看不见厨房。只靠声音，写出两个人从争执到和好的过程。
+不识字的信差|小镇里最准时的信差其实不识字。写一段他第一次送错信的经过，让读者比他早一步发现。
+慢半拍的影子|一个人的影子总是比他慢半拍。写一场很普通的早餐，把这个设定藏在细节里。
+备用钥匙|“你怎么还有我家的钥匙？”从这句开始，写一段让人先紧张、后来松口气的对话。
+风停的那一分钟|小城的风车从来不停。写一段风突然停了以后，街坊们各自做了什么。至少有两种反应。
+夜车上的陌生人|两个人误以为对方坐错了座位。只用四轮对话揭示他们拿的是不同日期的票。
+偷走颜色的猫|给小朋友写一段睡前故事。猫每经过一个房间就会带走一种颜色，最后要还回去。
+没寄出的明信片|写一张从未来寄回来的明信片，不说具体年份，让收件人凭一个生活细节认出寄件人。
+修表匠的规矩|修表匠只修走得太快的表。写一个客人试图说服他破例的片段，客人的表完全不走了。
+在雾中认出故乡|写一段回乡经历，不写建筑外貌，只写一种味道和一个说话习惯。
+失灵的广播|全城广播误播了一段家常对话。用三个不同地点的短镜头写这半分钟，镜头之间用空行隔开。
+船长怕水|刚上船的学徒发现船长怕水。写一段船长亲口解释的台词，不把怕水当笑话。
+被折起来的地图|在纸质地图上，两个遥远的城镇因一道折痕贴在一起。让两个孩子据此发明一个游戏。
+同一场雨|写两段同一场雨，一段来自等雨的卖伞人，一段来自准备晾画的画师。不要直接说出情绪。
+以门声结束|写一个百字左右的片段。一个人把屋里所有的钟都拨慢五分钟。最后一句只写门响。`,
+`给空白留个位子|你会不会把日程排满？从自己一次计划被打乱的经历说起，写一段能独立成篇的短文。
+值得留下的习惯|写一个在旁人看来很麻烦、你却愿意一直保留的习惯。把坚持它的理由落到一个具体瞬间。
+一本没读完的书|谈谈有没有必要把买来的每本书都读完。给出自己的判断，也说说什么时候你会反过来做。
+熟悉的路|选一条常走的路，写写哪一个不起眼的变化让你突然意识到季节换了。
+对效率的误会|写一段你曾经为了节省时间，结果反而多花了时间的经历。最后说说现在会怎么做。
+独处的声音|写一次一个人待在房间里的体验。选两种平时会忽略的声音，避免泛泛谈孤独。
+一个难以翻译的词|选一个自己常用的中文口头禅，用两次不同场合的对话讲清它的语气差别。
+城市里的长椅|如果街边只能多放一样东西，你会选择长椅吗？用一段亲眼见过的情形支持你的答案。
+第一次放弃|写一件你主动停下来的事。说清当时舍不得的部分，也说清停下来以后腾出了什么。
+一条被删掉的消息|写一次你把消息写完又决定不发的时刻。允许隐去人物身份，重点写作决定前后的变化。
+工具越多越好吗|从一个自己用过的工具谈起，讨论哪些事情你乐意交给它，哪一步你更想亲手做。
+有用的笨办法|介绍一个自己反复试过的笨办法。讲出它在哪种条件下好用，换一种情况为什么可能行不通。
+旧物的去留|桌上有件多年没用过的东西。写一篇关于留下或丢掉它的短文，结尾给出你的决定。
+被打断的好处|很多人讨厌工作时被打断。找一个例外，聊聊哪一次打断反而救了你。
+什么算礼貌|当面聊天时看手机和在群聊中隔很久才回复，哪一种更容易让你介意？从实际相处的分寸说起。
+早到的十分钟|你比约定时间早到了十分钟。写下这段时间里你可能注意到的三个细节，把它们连成一段。
+看不见的劳动|选一件顺利办成的小事，写写其中一位不容易被人注意到的人做了什么。
+我改过一次主意|写一条你以前很相信、现在不再赞同的观点。让读者看见改变判断的那条具体证据。
+住处的边界|什么东西出现以后，临时落脚的地方会开始像家？写一个具体的场面，篇幅随意。
+留给未来的自己|给一年后的自己写一封短信。记下一件想继续做的小事和一个暂时没有答案的问题。`
+];
+</script>
+<script type="application/json" id="contract">
+{
+  "version": 1,
+  "tool": {
+    "type": "function",
+    "function": {
+      "name": "ardy_motion",
+      "description": "规划一次短动作，移动和转向以起始朝向为准。关节坐标以当时脚下为原点，正方向为角色自身的右、上、前，单位毫米。时间从零开始，单位毫秒。左右看或点头用 look。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "duration_ms",
+          "forward_mm",
+          "right_mm",
+          "turn_deg",
+          "targets",
+          "look"
+        ],
+        "properties": {
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 6000
+          },
+          "forward_mm": {
+            "type": "integer",
+            "minimum": -3000,
+            "maximum": 3000
+          },
+          "right_mm": {
+            "type": "integer",
+            "minimum": -3000,
+            "maximum": 3000
+          },
+          "turn_deg": {
+            "type": "integer",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "身体向右为正，向左为负"
+          },
+          "targets": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "at_ms",
+                "joint",
+                "right_mm",
+                "up_mm",
+                "forward_mm"
+              ],
+              "properties": {
+                "at_ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6000
+                },
+                "joint": {
+                  "type": "string",
+                  "enum": [
+                    "left_hand",
+                    "right_hand",
+                    "head",
+                    "left_foot",
+                    "right_foot"
+                  ]
+                },
+                "right_mm": {
+                  "type": "integer",
+                  "minimum": -950,
+                  "maximum": 950
+                },
+                "up_mm": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2100
+                },
+                "forward_mm": {
+                  "type": "integer",
+                  "minimum": -750,
+                  "maximum": 950
+                }
+              }
+            }
+          },
+          "look": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "at_ms",
+                "yaw_deg",
+                "pitch_deg"
+              ],
+              "properties": {
+                "at_ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6000
+                },
+                "yaw_deg": {
+                  "type": "integer",
+                  "minimum": -75,
+                  "maximum": 75,
+                  "description": "向右为正"
+                },
+                "pitch_deg": {
+                  "type": "integer",
+                  "minimum": -50,
+                  "maximum": 50,
+                  "description": "抬头为正"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "system": "你在场景中与人交流，用自然的中文回应。需要身体动作时，在动作发生的位置调用 ardy_motion，每次只规划一个动作片段。可以只说话，也可以只做动作。工具返回表示规划结果，不代表动作已执行。",
+  "receipt": {
+    "planned": true
+  },
+  "presets": [
+    ["头部与视线","点头|点点头|点了点头|轻轻点头|点了下头|点头同意|轻轻地点了点头|微微点头|颔首",1200,0,0,0,[],[[440,0,-23],[920,0,0]]],
+    ["头部与视线","点头两次|连连点头|连点两下",1800,0,0,0,[],[[400,0,-21],[750,0,0],[1100,0,-21],[1540,0,0]]],
+    ["头部与视线","摇头|摇摇头|摇了摇头|轻轻摇头|摇头拒绝",1650,0,0,0,[],[[380,-26,0],[900,26,0],[1480,0,0]]],
+    ["头部与视线","低头沉思|低头思考|低下头沉思|低头想了想|低头琢磨|垂头沉思|低头沉默",2400,0,0,0,[],[[740,0,-24],[2400,0,-24]]],
+    ["头部与视线","低头|低下头|低头看|垂下头|向下看|往下看|低头看向地面",1600,0,0,0,[],[[720,0,-36],[1600,0,-36]]],
+    ["头部与视线","抬头|抬起头|抬头看|向上看|仰头|仰头看|抬头望天|抬头看天",1600,0,0,0,[],[[800,0,33],[1600,0,33]]],
+    ["头部与视线","抬头回正|抬头看了一眼|抬头又回正",2000,0,0,0,[],[[840,0,35],[1390,0,35],[1960,0,0]]],
+    ["头部与视线","看向前方|回正|目视前方|平视|转回头|看向你|看着你|抬眼看你",1100,0,0,0,[],[[700,0,0],[1100,0,0]]],
+    ["头部与视线","向左看|左看|看向左边|向左转头|转头看向左边|看向左侧|左转头|往左看",1500,0,0,0,[],[[820,-44,0],[1500,-44,0]]],
+    ["头部与视线","看向左上方|抬头向左看",1550,0,0,0,[],[[850,-36,27],[1550,-36,27]]],
+    ["头部与视线","看向左下方|低头向左看",1550,0,0,0,[],[[850,-32,-28],[1550,-32,-28]]],
+    ["头部与视线","向右看|右看|看向右边|向右转头|转头看向右边|看向右侧|右转头|往右看",1500,0,0,0,[],[[820,44,0],[1500,44,0]]],
+    ["头部与视线","看向右上方|抬头向右看",1550,0,0,0,[],[[850,36,27],[1550,36,27]]],
+    ["头部与视线","看向右下方|低头向右看",1550,0,0,0,[],[[850,32,-28],[1550,32,-28]]],
+    ["头部与视线","左右张望|环顾四周|左右看|左顾右盼|四处张望",3000,0,0,0,[],[[600,-48,0],[1150,-48,0],[1980,48,0],[2420,48,0],[3000,0,0]]],
+    ["头部与视线","向右转头30度|向右转头三十度",1400,0,0,0,[],[[700,30,0],[1400,30,0]]],
+    ["手势","挥右手|挥动右手|用右手挥手|右手挥手|挥手|挥挥手|挥了挥手|挥手告别|挥手示意|招手|打招呼|挥手打招呼|摆摆手",2000,0,0,0,[[600,"right_hand",250,1700,250],[900,"right_hand",550,1700,250],[1200,"right_hand",250,1700,250],[1950,"right_hand",260,950,100]],[]],
+    ["手势","挥右手两次|挥两下右手|右手挥两下",2800,0,0,0,[[600,"right_hand",250,1700,250],[900,"right_hand",550,1700,250],[1200,"right_hand",250,1700,250],[1500,"right_hand",550,1700,250],[1800,"right_hand",250,1700,250],[2550,"right_hand",260,950,100]],[]],
+    ["手势","举右手|举起右手|抬起右手|抬右手|举手|抬手|举起手|抬起手|抬手示意",1750,0,0,0,[[760,"right_hand",355,1760,230],[1750,"right_hand",355,1760,230]],[]],
+    ["手势","放下右手|收回右手|放下手|收回手|放手",1200,0,0,0,[[1050,"right_hand",260,950,100]],[]],
+    ["手势","指向右前方|伸右手指向右前方|向右前方指去",2200,0,0,0,[[750,"right_hand",400,1430,420],[2200,"right_hand",400,1430,420]],[]],
+    ["手势","指向右边|向右指|指向右侧|指了指右边|手指向右边",2100,0,0,0,[[800,"right_hand",710,1410,125],[2100,"right_hand",710,1410,125]],[]],
+    ["手势","伸出右手|伸右手|伸手|指向前方|向前伸手|指向正前方",2000,0,0,0,[[750,"right_hand",205,1400,505],[2000,"right_hand",205,1400,505]],[]],
+    ["手势","右手示意停下|示意停下|示意稍等|抬手示意稍等",1900,0,0,0,[[520,"right_hand",245,1550,425],[1260,"right_hand",245,1550,425],[1850,"right_hand",260,950,100]],[]],
+    ["手势","挥左手|挥动左手|用左手挥手|左手挥手",2000,0,0,0,[[600,"left_hand",-250,1700,250],[900,"left_hand",-550,1700,250],[1200,"left_hand",-250,1700,250],[1950,"left_hand",-260,950,100]],[]],
+    ["手势","挥左手两次|挥两下左手|左手挥两下",2800,0,0,0,[[600,"left_hand",-250,1700,250],[900,"left_hand",-550,1700,250],[1200,"left_hand",-250,1700,250],[1500,"left_hand",-550,1700,250],[1800,"left_hand",-250,1700,250],[2550,"left_hand",-260,950,100]],[]],
+    ["手势","举左手|举起左手|抬起左手|抬左手",1750,0,0,0,[[760,"left_hand",-355,1760,230],[1750,"left_hand",-355,1760,230]],[]],
+    ["手势","放下左手|收回左手",1200,0,0,0,[[1050,"left_hand",-260,950,100]],[]],
+    ["手势","指向左前方|伸左手指向左前方|向左前方指去",2200,0,0,0,[[750,"left_hand",-400,1430,420],[2200,"left_hand",-400,1430,420]],[]],
+    ["手势","指向左边|向左指|指向左侧|指了指左边|手指向左边",2100,0,0,0,[[800,"left_hand",-710,1410,125],[2100,"left_hand",-710,1410,125]],[]],
+    ["手势","伸出左手|伸左手",2000,0,0,0,[[750,"left_hand",-205,1400,505],[2000,"left_hand",-205,1400,505]],[]],
+    ["手势","左手示意停下",1900,0,0,0,[[520,"left_hand",-245,1550,425],[1260,"left_hand",-245,1550,425],[1850,"left_hand",-260,950,100]],[]],
+    ["手势","张开双臂|展开双臂|张开双手|伸开双臂",2200,0,0,0,[[950,"left_hand",-710,1330,175],[2200,"left_hand",-710,1330,175],[950,"right_hand",710,1330,175],[2200,"right_hand",710,1330,175]],[]],
+    ["手势","双手挥别|挥动双手|双手挥手",2000,0,0,0,[[600,"left_hand",-250,1700,250],[900,"left_hand",-550,1700,250],[1200,"left_hand",-250,1700,250],[1950,"left_hand",-260,950,100],[600,"right_hand",250,1700,250],[900,"right_hand",550,1700,250],[1200,"right_hand",250,1700,250],[1950,"right_hand",260,950,100]],[]],
+    ["手势","放下双手|收回双手",1400,0,0,0,[[1300,"left_hand",-260,950,100],[1300,"right_hand",260,950,100]],[]],
+    ["手势","右手前伸后放下|向前指两秒再放下",3500,0,0,0,[[750,"right_hand",205,1400,505],[2750,"right_hand",205,1400,505],[3460,"right_hand",260,950,100]],[]],
+    ["移动与转向","向前半步|前移半步|往前挪半步|靠近一点",1100,250,0,0,[],[]],
+    ["移动与转向","向前一步|向前走一步|向前走半米|向前半米|往前走一步|上前一步|走近一步|上前|走近|靠近|前进一步|向前走|往前走",1300,500,0,0,[],[]],
+    ["移动与转向","向前一米|向前走一米|向前走两步|前进一米",2000,1000,0,0,[],[]],
+    ["移动与转向","向右半步|向右挪半步|往右挪半步",1200,0,250,0,[],[]],
+    ["移动与转向","向右一步|向右平移半米|向右迈一步|右移半米|向右让开|往右让一步",1400,0,500,0,[],[]],
+    ["移动与转向","向右转|右转|向右转90度|向右转九十度|向右转身|转向右边|转向右侧",3000,0,0,90,[],[]],
+    ["移动与转向","向右转45度|右转45度|向右转四十五度",1600,0,0,45,[],[]],
+    ["移动与转向","向后半步|后移半步|往后挪半步|退半步",1100,-250,0,0,[],[]],
+    ["移动与转向","向后一步|向后走一步|向后走半米|向后半米|往后走一步|后退|后退半米|后退一步|退后一步|退一步|往后退一步|向后退半米",1300,-500,0,0,[],[]],
+    ["移动与转向","向后一米|向后走一米|向后走两步|后退一米",2000,-1000,0,0,[],[]],
+    ["移动与转向","向左半步|向左挪半步|往左挪半步",1200,0,-250,0,[],[]],
+    ["移动与转向","向左一步|向左平移半米|向左迈一步|左移半米|向左让开|往左让一步",1400,0,-500,0,[],[]],
+    ["移动与转向","向左转|左转|向左转90度|向左转九十度|向左转身|转向左边|转向左侧",3000,0,0,-90,[],[]],
+    ["移动与转向","向左转45度|左转45度|向左转四十五度",1600,0,0,-45,[],[]],
+    ["移动与转向","转身|回身|向后转|转身180度|向后转身|转过身|转过身去|转回来|回头|回头看",3000,0,0,180,[],[]],
+    ["移动与转向","前进两米|向前走两米",4000,2000,0,0,[],[]],
+    ["移动与转向","左前方挪步",1200,400,-300,0,[],[]],
+    ["移动与转向","左移四十厘米",1300,0,-400,0,[],[]],
+    ["组合动作","挥手点头|挥手并点头|边挥手边点头|点头挥手|点头并挥手|一边挥手一边点头",2300,0,0,0,[[600,"right_hand",250,1700,250],[900,"right_hand",550,1700,250],[1200,"right_hand",250,1700,250],[1950,"right_hand",260,950,100]],[[650,0,-23],[1170,0,0]]],
+    ["组合动作","低头后抬起|低头再抬头",2750,0,0,0,[],[[780,0,-31],[1760,0,-31],[2570,0,0]]],
+    ["组合动作","抬头挥手|抬头招手",2400,0,0,0,[[600,"right_hand",250,1700,250],[900,"right_hand",550,1700,250],[1200,"right_hand",250,1700,250],[1950,"right_hand",260,950,100]],[[660,0,22],[2160,0,22]]],
+    ["组合动作","上前挥手|上前一步挥手",2400,500,0,0,[[600,"right_hand",250,1700,250],[900,"right_hand",550,1700,250],[1200,"right_hand",250,1700,250],[1950,"right_hand",260,950,100]],[]],
+    ["组合动作","侧身让路|侧身让开",1800,0,320,-30,[],[]]
+  ]
+}
+</script>
+<script>
+const CONTRACT=JSON.parse($('contract').textContent);
+const splitNames={train:'训练',validation:'验证',test:'测试'};
+const modes={mix:'对白与动作',multi:'连续动作与对白',silent:'只做动作',still:'只说不动',write:'中文写作'};
+const modeHint={mix:'写一句中文，并在合适的位置放入动作。',multi:'请写对白，并标出至少两次独立动作。',silent:'本题只填动作，如 *点头*，不加台词。',still:'本题保留工具可用，但请只写中文。',write:'按你的风格写正文，动作描写可直接写进文中。'};
+const cards=[];
+// One pair from each theme per round. The first 24 comprise 20 train and 4 validation items.
+const order=[0,7,1,8,2,10,3,9,4,11,5,6];
+for(let round=0;round<10;round++)for(const g of order){
+ const lines=sceneText[g].split('\n');
+ // Freeze the split independently of completion order. Keep both prompts in a pair together.
+ const val=[5,3,1,0,4,9,2,7,8,6,0,4][g];
+ const test=[9,2,7,5,8,3,6,4,2,1,5,7][g];
+ for(let j=0;j<2;j++){
+  const i=round*2+j,[title,prompt]=lines[i].split('|');
+  const mode=g<4?'mix':g===4?'multi':g===5?'silent':g===6?'still':'write';
+  const split=round===val?'validation':round===test?'test':'train';
+  cards.push({id:'YD'+numbered(cards.length+1),n:cards.length+1,title,prompt,g,i,mode,split});
+ }
+}
+const byId=new Map(cards.map(c=>[c.id,c]));
+const builtin=new Map(), presets=[];
+function addPreset([category,names,duration_ms,forward_mm,right_mm,turn_deg,targets0,look0]){
+ const targets=targets0.map(([at_ms,joint,right_mm,up_mm,forward_mm])=>({at_ms,joint,right_mm,up_mm,forward_mm}));
+ const look=look0.map(([at_ms,yaw_deg,pitch_deg])=>({at_ms,yaw_deg,pitch_deg}));
+ const args={duration_ms,forward_mm,right_mm,turn_deg,targets,look};
+ checkPlan(args);
+ const aliases=names.split('|'),name=aliases[0],p={name,category,args,aliases};
+ presets.push(p);
+ for(const alias of aliases){
+  if(builtin.has(alias))throw Error('重复词条 '+alias);
+  builtin.set(alias,p);
+ }
+}
+function requireThat(ok,reason){if(!ok)throw new Error(reason)}
+function validLabel(s){return typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=80&&!/[*＊\r\n\\\u0000-\u001f]/u.test(s)}
+function checkSchema(v,s,key='参数'){
+ if(s.type==='object'){
+  requireThat(v!==null&&typeof v==='object'&&!Array.isArray(v),key+' 应为对象');
+  for(const k of s.required)requireThat(Object.hasOwn(v,k),'缺少 '+k);
+  for(const [k,value] of Object.entries(v)){
+   requireThat(Object.hasOwn(s.properties,k),'多余字段 '+k);
+   checkSchema(value,s.properties[k],key+'.'+k);
+  }
+ }else if(s.type==='integer'){
+  requireThat(Number.isInteger(v)&&v>=s.minimum&&v<=s.maximum,key+' 必须是 '+s.minimum+' 到 '+s.maximum+' 的整数');
+ }else if(s.type==='array'){
+  requireThat(Array.isArray(v)&&v.length<=s.maxItems,key+' 应为最多 '+s.maxItems+' 项的数组');
+  v.forEach((e,i)=>checkSchema(e,s.items,key+'['+i+']'));
+ }else requireThat(s.enum.includes(v),key+' 不支持该值');
+}
+// Mirrors BodyPlan.violation, including constraints which cannot be expressed by the tool schema.
+function checkPlan(a){
+ checkSchema(a,CONTRACT.tool.function.parameters);
+ const d=Math.hypot(a.forward_mm,a.right_mm);
+ requireThat(d<=Math.min(3000,a.duration_ms*1.5),'位移不能超过 3 米，平均速度不能超过每秒 1.5 米');
+ requireThat(d||a.turn_deg||a.targets.length||a.look.length,'请设置位移、转向、关节或视线');
+ const times=new Map();
+ for(const p of [...a.targets,...a.look]){
+  const k=p.joint||'look';
+  requireThat(p.at_ms<=a.duration_ms&&p.at_ms>=(times.get(k)??-100)+100,k+' 时间点须在总时长内递增，间隔至少 100 毫秒');
+  times.set(k,p.at_ms);
+  if(k==='look')continue;
+  const r=Math.hypot(p.right_mm,p.forward_mm);
+  requireThat(r<=1000&&(k!=='head'||(p.up_mm>=650&&p.up_mm<=1950&&r<=650))&&(!k.endsWith('_foot')||p.up_mm<=1100),k+' 超出身体控制范围');
+ }
+}
+CONTRACT.presets.forEach(addPreset);
+const STORAGE='yandong-corpus-v1';
+const emptyState=()=>({format:STORAGE,current:cards[0].id,scope:null,records:{},custom:[]});
+let state=emptyState(),unsafeStorage=false,revision=null;
+const record=c=>state.records[c.id]||{};
+const current=()=>byId.get(state.current);
+const modeOf=c=>record(c).mode||c.mode;
+const promptOf=c=>record(c).prompt??c.prompt;
+const scopeSet=()=>state.scope===null?cards:cards.filter(c=>c.g===state.scope);
+const lookup=(s,extra=state.custom)=>builtin.get(s)||extra.find(p=>p.name===s);
+function parseAnswer(raw,extra=state.custom){
+ const pieces=[];
+ let text='',mark='',inside=false;
+ const flush=()=>{if(text){pieces.push({text});text=''}};
+ // Both half-width and full-width delimiters are supported. Escape literal stars with a backslash.
+ for(let i=0;i<raw.length;i++){
+  let ch=raw[i];
+  if(ch==='\\'&&['*','＊','\\'].includes(raw[i+1]))ch=raw[++i];
+  else if(ch==='*'||ch==='＊'){
+   if(inside){
+    const label=mark.trim();
+    requireThat(validLabel(label)&&!mark.includes('\n')&&!mark.includes('\r'),'请在一对星号里写一个动作。正文的星号用 \\* 表示。');
+    pieces.push({label,plan:lookup(label,extra)?.args});
+    mark='';
+   }else flush();
+   inside=!inside;
+   continue;
+  }
+  if(inside)mark+=ch;else text+=ch;
+ }
+ requireThat(!inside,'有一个动作缺少结尾的星号。');
+ flush();
+ return pieces;
+}
+function analyze(c,r=record(c),extra=state.custom){
+ let pieces=[],error='',plain='',actions=[];
+ const raw=r.answer||'',mode=r.mode||c.mode,question=r.prompt??c.prompt;
+ try{
+  requireThat(question.trim(),'请先填写题面。');
+  requireThat(raw.trim(),'还没有填写回答。');
+  requireThat(!/<\|(?:im_start|im_end|endoftext|vision_start|vision_end)\|>|<\/?(?:tool_call|tool_response|think)>/i.test(raw+'\n'+question),'请移除对话模板控制符。');
+  pieces=parseAnswer(raw,extra);
+  actions=pieces.filter(p=>p.label);
+  plain=pieces.map(p=>p.text||'').join('');
+  const missing=actions.find(p=>!p.plan);
+  if(missing)throw Error('“'+missing.label+'”未收录，请点下方动作设置映射。');
+  if(mode==='still')requireThat(!actions.length,'这题要求只说不动，请去掉动作，或编辑题面更换类型。');
+  if(mode==='silent')requireThat(actions.length&&!plain.trim(),'这题只填写 *动作*，请去掉对白。');
+  if(mode==='mix'||mode==='multi')requireThat(actions.length>=(mode==='multi'?2:1),modeHint[mode]);
+  if(mode!=='silent')requireThat(plain.trim(),'请补上你会说的话或正文。');
+ }catch(e){error=e.message}
+ return {pieces,error,plain,actions,question,mode,raw};
+}
+// Qwen renders content before tool_calls. Start a new assistant turn after every intervening tool receipt.
+function trainingRow(info){
+ requireThat(!info.error,info.error);
+ const hasTool=info.mode!=='write'||info.actions.length>0;
+ const messages=[];
+ if(hasTool)messages.push({role:'system',content:CONTRACT.system});
+ messages.push({role:'user',content:info.question});
+ let pending='',step=0;
+ info.pieces.forEach((p,i)=>{
+  if(p.text!==undefined){pending+=p.text;return}
+  const id='call_'+(++step);
+  const fn={name:CONTRACT.tool.function.name,arguments:p.plan};
+  messages.push({role:'assistant',content:pending,tool_calls:[{id,type:'function',function:fn}]});
+  pending='';
+  if(step<info.actions.length||info.pieces[i+1]?.text.trim()){
+   messages.push({role:'tool',tool_call_id:id,name:fn.name,content:JSON.stringify(CONTRACT.receipt)});
+  }
+ });
+ if(pending.trim())messages.push({role:'assistant',content:pending});
+ return {messages,tools:hasTool?[CONTRACT.tool]:[]};
+}
+function motionSequence(id,info){
+ requireThat(!info.error,info.error);
+ let step=0;
+ const segments=info.pieces.map(p=>p.label?
+  {type:'mcp',request:{jsonrpc:'2.0',id:++step,method:'tools/call',params:{name:CONTRACT.tool.function.name,arguments:p.plan}}}:
+  {type:'text',text:p.text});
+ return {id,segments};
+}
+function normalized(s){return s.trim().replace(/\s+/g,'').normalize('NFKC')}
+function verifyData(input){
+ requireThat(input?.format===STORAGE&&input.records&&typeof input.records==='object'&&!Array.isArray(input.records)&&Array.isArray(input.custom),'请选择本页导出的进度备份 JSON。');
+ const clean=emptyState(),seen=new Set();
+ if(byId.has(input.current))clean.current=input.current;
+ if(Number.isInteger(input.scope)&&input.scope===byId.get(clean.current).g)clean.scope=input.scope;
+ for(const entry of input.custom){
+  requireThat(validLabel(entry.name)&&!lookup(entry.name,clean.custom),'自定义动作名有误或重复');
+  checkPlan(entry.args);
+  clean.custom.push({name:entry.name,args:entry.args,category:'我的动作',aliases:[entry.name]});
+ }
+ for(const [id,r] of Object.entries(input.records)){
+  const c=byId.get(id);
+  requireThat(c&&r&&typeof r==='object'&&typeof (r.answer??'')==='string'&&typeof (r.prompt??'')==='string'&&Object.hasOwn(modes,r.mode||c.mode),'无效场景记录 '+id);
+  const data={answer:r.answer||'',prompt:r.prompt??c.prompt,mode:r.mode||c.mode,done:r.done===true,marked:r.marked===true,skipped:r.skipped===true};
+  if(data.done){
+   const info=analyze(c,data,clean.custom);
+   requireThat(!info.error,id+' '+info.error);
+   const key=normalized(info.question);
+   requireThat(!seen.has(key),'备份中题面重复 '+id);
+   seen.add(key);
+  }
+  clean.records[id]=data;
+ }
+ return clean;
+}
+function storageWarning(reason){
+ unsafeStorage=true;$('saved').textContent=reason+'，请下载备份';$('saved').classList.add('bad');
+}
+try{
+ const stored=localStorage.getItem(STORAGE);
+ if(stored){const data=JSON.parse(stored);state=verifyData(data);revision=data.revision??null}
+ else{localStorage.setItem(STORAGE+'.test','1');localStorage.removeItem(STORAGE+'.test')}
+}catch(e){storageWarning('本地存储不可用')}
+function save(){
+ if(unsafeStorage)return;
+ try{
+  const before=localStorage.getItem(STORAGE);
+  if((before?JSON.parse(before).revision??null:null)!==revision){storageWarning('其他窗口已修改');return}
+  const next=Date.now()+'-'+Math.random().toString(36).slice(2);
+  localStorage.setItem(STORAGE,JSON.stringify({...state,revision:next}));
+  revision=next;
+  $('saved').textContent='已保存到本机';
+ }catch(e){storageWarning('本地保存失败')}
+}
+window.addEventListener('storage',e=>{
+ if(e.key===STORAGE||e.key===null)storageWarning('其他窗口已修改');
+});
+function patchRecord(changes){
+ const c=current();
+ state.records[c.id]={...record(c),...changes};
+ save();
+}
+let toastTimer;
+function notify(message,bad=false){
+ const el=$('toast');el.textContent=message;el.hidden=false;
+ el.classList.toggle('bad',bad);
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,bad?4400:2300);
+}
+function modal(title,body,wide=false){
+ $('dialogTitle').textContent=title;
+ $('modalBody').innerHTML=body;$('modal').classList.toggle('wide',wide);
+ $('dialogError').hidden=true;
+ if(!$('modal').open)$('modal').showModal();
+ $('modal').scrollTop=0;
+}
+function dialogError(msg){$('dialogError').hidden=false;$('dialogError').textContent=msg;$('dialogError').scrollIntoView({block:'nearest'})}
+const closeModal=()=>$('modal').close();
+$('dismiss').onclick=closeModal;
+$('modal').onclick=e=>{if(e.target===$('modal')){
+ const r=e.target.getBoundingClientRect();
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal();
+}};
+function rowStatus(c){
+ const r=record(c);
+ return r.done?'已完成':r.answer?.trim()||r.prompt&&r.prompt!==c.prompt?'草稿':r.skipped?'已跳过':'待填写';
+}
+function renderCounts(){
+ const done=cards.filter(c=>record(c).done);
+ $('count').textContent=done.length;$('phoneCount').textContent=done.length+' / 240';
+ $('fill').style.width=done.length/2.4+'%';
+ const html=groups.map(([name,key],i)=>{
+  const title=i===0||i===6?'<div class="groupHead row space"><span>'+(i?'中文写作':'身体动作')+'</span><span class="num">'+done.filter(c=>Math.floor(c.g/6)===i/6).length+' / 120</span></div>':'';
+  const n=done.filter(c=>c.g===i).length;
+  return title+'<button class="menuBtn'+(current().g===i?' active':'')+'" data-group="'+i+'">'+icon(key)+name+'<span class="num">'+n+' / 20</span></button>';
+ }).join('');
+ $('groups').innerHTML=html;
+}
+const quickNames=[['挥手','点头','低头沉思','摇头','向前一步'],['向左看','向右看','抬头','低头','指向右边'],['低头沉思','摇头','点头','抬头','后退一步'],['举右手','向右一步','指向左边','点头','转身'],['转身','挥手','点头','低头','向前一步'],['点头','挥右手两次','摇头','向左转','向前一步']];
+function render(){
+ const c=current(),r=record(c),mode=modeOf(c),seq=scopeSet(),idx=seq.indexOf(c);
+ const group=c.g<6?'身体动作':'中文写作';
+ $('browse').textContent=state.scope===null?'场景库':'本组';
+ $('groupName').textContent=group;
+ $('sceneNo').textContent=groups[c.g][0];
+ $('position').textContent=(state.scope===null?numbered(c.n):idx+1)+' / '+seq.length;
+ $('position').title='场景 '+c.id;
+ $('previous').disabled=idx===0;$('next').disabled=idx===seq.length-1;
+ $('bookmark').classList.toggle('marked',!!r.marked);
+ $('bookmark').setAttribute('aria-pressed',!!r.marked);
+ $('bookmark').querySelector('span').textContent=r.marked?'已标记':'标记';
+ $('title').textContent=c.title;$('prompt').textContent=promptOf(c);
+ $('kind').innerHTML=icon(mode==='write'?'feather':mode==='still'?'chat':mode==='silent'?'motion':'spark')+modes[mode];
+ $('hero').className=['','twilight','warm','','twilight','', '','warm','','twilight','warm',''][c.g];
+ $('answer').value=r.answer||'';
+ $('answer').placeholder=mode==='write'?'用你习惯的方式写，保留原本的语气、用词和分段…':mode==='still'?'只写你想说的话，不需要插入动作…':mode==='silent'?'在成对的星号里写动作，例如 *点头* …':'写下你会说的话，用 *低头沉思* 这样的写法穿插动作…';
+ $('shortcuts').hidden=mode==='still';
+ $('quick').innerHTML=(quickNames[c.g]||quickNames[0]).map((name,i)=>'<button class="outline '+(i===4?'lastQuick':'')+'" data-insert="'+name+'">'+name+'</button>').join('');
+ renderCounts();renderAnswer();
+}
+function pieceView(info){
+ return info.pieces.map(p=>p.label?'<button class="motionTag '+(p.plan?'':'warning')+'" data-label="'+esc(p.label)+'">'+icon(p.plan?'motion':'warn')+esc(p.label)+(p.plan?'':' · 设置映射')+'</button>':esc(p.text)).join('');
+}
+function renderAnswer(){
+ const c=current(),r=record(c),info=analyze(c),n=info.actions.length;
+ const filled=!!info.raw.trim();
+ $('previewBtn').innerHTML=icon('code')+(filled?'转换预览':'转换示例');
+ $('counter').innerHTML='<b>'+Array.from((info.pieces.length?info.plain:info.raw).replace(/\s/g,'')).length+'</b> 字 &nbsp;·&nbsp; <b>'+n+'</b> 个动作';
+ $('state').hidden=!(filled||r.skipped||r.done);
+ $('state').textContent=rowStatus(c);$('state').className=r.done?'done':'';
+ $('complete').innerHTML=(r.done?'下一未完成题':'完成并下一题')+icon('arrow');
+ $('skip').textContent=r.done?'撤回完成':'跳过此题';
+ $('convertHint').classList.toggle('bad',filled&&!!info.error);
+ let hint=modeHint[info.mode];
+ if(!filled&&info.mode==='mix')hint='星号内的动作会自动转换为 MCP 调用';
+ if(filled)hint=info.error||(n?'已识别 '+n+' 个动作，按原文顺序转换':'纯中文回复，不调用工具');
+ $('convertHint').innerHTML=icon(filled&&info.error?'warn':filled?'circle':'spark')+esc(hint);
+ $('flow').hidden=!n;
+ $('flow').innerHTML=n?pieceView(info):'';
+}
+function go(c,scope=state.scope){
+ if(!c)return;
+ state.current=c.id;state.scope=scope;save();render();
+ window.scrollTo({top:0,behavior:'instant'});
+}
+function advance(){
+ const seq=scopeSet(),i=seq.indexOf(current());
+ const next=[...seq.slice(i+1),...seq.slice(0,i)].filter(c=>!record(c).done);
+ const choice=next.find(c=>!record(c).skipped)||next[0];
+ if(choice)go(choice);
+ else if(state.scope!==null&&cards.some(c=>!record(c).done)){
+  go(cards.find(c=>!record(c).done),null);notify('本组已浏览完，已返回全部场景');
+ }else if(cards.every(c=>record(c).done))exportDialog();
+ else notify('其余场景已全部完成。');
+}
+$('groups').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;
+ const g=Number(b.dataset.group),same=cards.filter(c=>c.g===g);
+ go(same.find(c=>!record(c).done&&!record(c).skipped)||same.find(c=>!record(c).done)||same[0],g);
+};
+$('previous').onclick=()=>{const s=scopeSet();go(s[s.indexOf(current())-1])};
+$('next').onclick=()=>{const s=scopeSet();go(s[s.indexOf(current())+1])};
+$('bookmark').onclick=()=>{patchRecord({marked:!record(current()).marked});render()};
+$('editPrompt').onclick=()=>{
+ const c=current();
+ modal('编辑题面','<p class="info">题面是模型收到的用户消息。可换成自己的真实场景，请把姓名、地址等私人信息改掉。</p>'+
+ '<label class="gap">用户消息<textarea id="question" rows="6"></textarea></label>'+
+ '<label class="gap">回答类型<select id="mode">'+Object.entries(modes).map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('')+'</select></label>'+
+ '<div class="row space gap"><button class="link" id="resetQ">恢复原题</button><button id="saveQ" class="solid">保存题面</button></div>');
+ $('question').value=promptOf(c);$('mode').value=modeOf(c);
+ $('resetQ').onclick=()=>{$('question').value=c.prompt;$('mode').value=c.mode};
+ $('saveQ').onclick=()=>{
+  const prompt=$('question').value.trim(),mode=$('mode').value;
+  if(!prompt)return dialogError('题面不能为空。');
+  if(prompt!==promptOf(c)||mode!==modeOf(c))patchRecord({prompt,mode,done:false,skipped:false});
+  closeModal();render();
+ };
+};
+$('answer').oninput=()=>{
+ const r=record(current());
+ patchRecord({answer:$('answer').value,done:false,skipped:false});
+ if(r.done)renderCounts();
+ renderAnswer();
+};
+function insertAction(name){
+ const t=$('answer');
+ t.focus();
+ const pos=t.selectionEnd;
+ t.setRangeText('*'+name+'*',pos,pos,'end');
+ t.dispatchEvent(new Event('input'));
+}
+$('quick').onclick=e=>{if(e.target.dataset.insert)insertAction(e.target.dataset.insert)};
+function complete(){
+ const c=current(),info=analyze(c);
+ if(info.error){$('answer').focus();return notify(info.error,true)}
+ const duplicate=cards.find(q=>q!==c&&record(q).done&&normalized(promptOf(q))===normalized(info.question));
+ if(duplicate)return notify('题面与 '+duplicate.id+' 重复，请换一个场景。',true);
+ patchRecord({done:true,skipped:false});render();advance();
+}
+$('complete').onclick=complete;
+$('skip').onclick=()=>{
+ if(record(current()).done){patchRecord({done:false});render();notify('已转为草稿，原文保留');return}
+ patchRecord({skipped:true});renderAnswer();advance();
+};
+document.addEventListener('keydown',e=>{
+ if(!$('modal').open&&!e.isComposing&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();complete()}
+});
+function library(){
+ modal('场景库','<div class="filterBar"><input type="search" id="find" placeholder="搜索编号、标题、题面或回答" aria-label="搜索场景">'+
+ '<select id="filterGroup" aria-label="场景组"><option value="">全部分类</option>'+groups.map(([s],g)=>'<option value="'+g+'">'+s+'</option>').join('')+'</select>'+
+ '<select id="filterState" aria-label="填写状态">'+['全部状态','前 24 题','待填写','草稿','已跳过','已完成','已标记','训练','验证','测试'].map(s=>'<option>'+s+'</option>').join('')+'</select></div>'+
+ '<div class="row space info"><span id="listCount"></span><button id="resumeAll" class="link">按全部场景继续 '+icon('arrow')+'</button></div>'+
+ '<div id="listRows"></div><div class="row wrap gap"><button class="outline" id="backHere">'+icon('archive')+'备份进度</button><button class="outline" id="restoreHere">'+icon('upload')+'恢复进度</button></div>',true);
+ const list=()=>{
+  const q=$('find').value.toLowerCase().trim(),g=$('filterGroup').value,s=$('filterState').value;
+  const matches=cards.filter(c=>(g===''||c.g===Number(g))&&
+   (s==='全部状态'||s===rowStatus(c)||s==='已标记'&&record(c).marked||s==='前 24 题'&&c.n<=24||s===splitNames[c.split])&&
+   [c.id,c.title,promptOf(c),record(c).answer||''].some(x=>x.toLowerCase().includes(q)));
+  $('listCount').textContent=matches.filter(c=>record(c).done).length+' / '+matches.length+' 已完成';
+  $('listRows').innerHTML=matches.map(c=>'<button class="libraryRow '+(c===current()?'current':'')+'" data-id="'+c.id+'">'+
+   '<span class="num small">'+numbered(c.n)+'</span><span class="grow">'+esc(c.title)+'</span>'+(record(c).marked?icon('bookmark'):'')+
+   '<span class="info hideSm">'+groups[c.g][0]+'</span><span class="info">'+splitNames[c.split]+'</span><span class="small '+(record(c).done?'accent':'muted')+'">'+rowStatus(c)+'</span></button>').join('')||'<p class="info gap">没有匹配的场景。</p>';
+ };
+ $('find').oninput=list;$('filterGroup').onchange=list;$('filterState').onchange=list;
+ $('listRows').onclick=e=>{
+  const btn=e.target.closest('button');if(!btn)return;
+  const c=byId.get(btn.dataset.id);closeModal();go(c,$('filterGroup').value===''?null:c.g);
+ };
+ $('resumeAll').onclick=()=>{closeModal();go(cards.find(c=>!record(c).done&&!record(c).skipped)||current(),null)};
+ $('backHere').onclick=backup;
+ $('restoreHere').onclick=()=>{closeModal();$('restore').click()};
+ list();
+}
+$('libraryBtn').onclick=$('browse').onclick=$('phoneMenu').onclick=library;
+function description(a){
+ const items=[(a.duration_ms/1000)+' 秒'];
+ if(a.forward_mm)items.push((a.forward_mm>0?'前进':'后退')+Math.abs(a.forward_mm)/10+' 厘米');
+ if(a.right_mm)items.push((a.right_mm>0?'右移':'左移')+Math.abs(a.right_mm)/10+' 厘米');
+ if(a.turn_deg)items.push((a.turn_deg>0?'右转':'左转')+Math.abs(a.turn_deg)+'°');
+ if(a.look.length)items.push(a.look.length+' 个视线关键帧');
+ if(a.targets.length)items.push(a.targets.length+' 个关节关键帧');
+ return items.join(' · ');
+}
+function dictionary(insert=false){
+ modal(insert?'插入动作':'动作词典','<p class="info">'+(insert?'点选后会在光标处插入一对星号和动作名。':'点击词条可查看别名和动作参数。也可以定义自己的动作。')+
+ ' 每个词条对应一次 <code>ardy_motion</code> 调用。</p>'+
+ '<div class="row gap"><input type="search" placeholder="搜索动作或别名" id="searchMotion" aria-label="搜索动作"><button id="newMotion" class="soft">'+icon('plus')+'自定义</button></div>'+
+ '<div id="presetList"></div><p class="info gap">支持视线、关节、移动与转身。微笑、表情和抓握物品没有对应控制项。</p>',true);
+ function list(){
+  const q=$('searchMotion').value.trim();
+  const rows=[...state.custom,...presets].filter(p=>p.aliases.some(s=>s.includes(q))||p.category.includes(q));
+  const categories=[...new Set(rows.map(p=>p.category))];
+  $('presetList').innerHTML=categories.map(key=>'<h3>'+key+'</h3><div class="row wrap">'+rows.filter(p=>p.category===key).map(p=>
+    '<button class="preset" data-label="'+esc(p.name)+'" title="'+esc(description(p.args))+'">'+esc(p.name)+'</button>').join('')+'</div>').join('')||
+   '<p class="info gap">没有找到这个写法，可以把它设为已有动作的别名。</p>';
+ }
+ $('searchMotion').oninput=list;
+ $('newMotion').onclick=()=>defineMotion($('searchMotion').value.trim(),null,insert);
+ $('presetList').onclick=e=>{
+  const s=e.target.closest('[data-label]')?.dataset.label;
+  if(!s)return;
+  if(insert){closeModal();insertAction(s)}else viewMotion(s);
+ };
+ list();
+}
+function viewMotion(name){
+ const p=lookup(name);
+ if(!p)return defineMotion(name);
+ const inUse=cards.some(c=>analyze(c).actions.some(a=>a.label===p.name));
+ const allowInsert=modeOf(current())!=='still';
+ modal('动作详情','<div class="tint"><h3>'+esc(p.name)+'</h3><p class="info">'+esc(description(p.args))+'</p></div>'+
+ (p.aliases.length>1?'<p class="gap info">可识别的写法包括 '+p.aliases.map(esc).join('、')+'</p>':'')+
+ '<pre>'+esc(pretty(p.args))+'</pre>'+
+ '<div class="row wrap space"><button id="backToDict" class="link">返回词典</button><div class="row wrap">'+
+ (!builtin.has(name)&&!inUse?'<button id="delMotion" class="outline">删除词条</button>':'')+
+ '<button class="outline" id="copyPlan">另存为新动作</button>'+(allowInsert?'<button class="solid" id="useMotion">插入正文</button>':'')+'</div></div>');
+ $('backToDict').onclick=()=>dictionary();
+ $('copyPlan').onclick=()=>defineMotion('',p);
+ if($('delMotion'))$('delMotion').onclick=()=>{
+  state.custom=state.custom.filter(x=>x.name!==name);save();dictionary();
+ };
+ if(allowInsert)$('useMotion').onclick=()=>{closeModal();insertAction(name)};
+}
+function defineMotion(name='',base=null,insert=false){
+ const all=[...presets,...state.custom];
+ const rows=all.map((p,i)=>'<option value="'+i+'">'+esc(p.name)+'</option>').join('');
+ modal('设置动作映射',
+  '<p class="info">为你的写法选一个动作，后续相同的标记会自动复用。只映射看得见的身体动作。</p>'+
+  '<div class="row gap"><label class="grow">星号内的原文<input id="newLabel" maxlength="80" placeholder="例如 垂头想了想"></label>'+
+  '<label class="grow">基于哪个动作<select id="presetBase"><option value="">请选择动作</option>'+rows+'</select></label></div>'+
+  '<div id="adjust" hidden><div class="actionForm gap">'+['时长（毫秒）','前移（毫米）','右移（毫米）','右转（度）'].map((s,i)=>'<label>'+s+'<input id="v'+i+'" type="number" step="1"></label>').join('')+'</div>'+
+  '<p class="info gap">负值表示后退、左移或左转。更改时长会等比缩放关键帧时间。</p>'+
+  '<details id="advanced"><summary>调整视线与关节</summary><label>关键帧 JSON<textarea id="frames" class="code" rows="7" spellcheck="false"></textarea></label></details></div>'+
+  '<div class="row gap space"><button id="dismissMotion" class="outline">取消</button><button class="solid" id="commitMotion">'+(insert?'保存并插入':'保存映射')+'</button></div>',true);
+ const fields=['duration_ms','forward_mm','right_mm','turn_deg'];
+ $('newLabel').value=name;
+ function loadPreset(){
+  $('adjust').hidden=$('presetBase').value==='';
+  if($('adjust').hidden)return;
+  const a=all[Number($('presetBase').value)].args;
+  fields.forEach((k,i)=>$('v'+i).value=a[k]);
+  $('frames').value=pretty({targets:a.targets,look:a.look});
+  $('frames').dataset.duration=a.duration_ms;
+ }
+ $('presetBase').onchange=loadPreset;
+ if(base){$('presetBase').value=all.indexOf(base);loadPreset()}
+ function rescale(){
+  const ms=$('v0').valueAsNumber,old=Number($('frames').dataset.duration);
+  if(ms===old||ms<1000||ms>6000||!Number.isInteger(ms))return;
+  const a=JSON.parse($('frames').value);
+  for(const p of [...a.targets,...a.look])p.at_ms=Math.round(p.at_ms*ms/old);
+  $('frames').value=pretty(a);$('frames').dataset.duration=ms;
+ }
+ $('v0').onchange=()=>{try{rescale()}catch(e){dialogError('请先检查关键帧 JSON。')}};
+ $('dismissMotion').onclick=closeModal;
+ $('commitMotion').onclick=()=>{
+  try{
+   const label=$('newLabel').value.trim();
+   requireThat(validLabel(label),'请填写动作名，不含星号、换行或反斜杠。');
+   requireThat(!lookup(label),'词典里已有这个写法。请为新动作起不同的名字。');
+   requireThat($('presetBase').value!=='','请先选择一个基础动作。');
+   rescale();
+   const args=Object.fromEntries(fields.map((k,i)=>[k,$('v'+i).valueAsNumber]));
+   const frames=JSON.parse($('frames').value);
+   requireThat(frames&&Object.keys(frames).length===2&&Array.isArray(frames.targets)&&Array.isArray(frames.look),'请保留 targets 和 look 两个数组。');
+   args.targets=frames.targets;args.look=frames.look;checkPlan(args);
+   state.custom.push({name:label,category:'我的动作',aliases:[label],args});
+   save();closeModal();renderAnswer();
+   if(insert)insertAction(label);
+   notify('已收录 *'+label+'*');
+  }catch(e){dialogError(e.message)}
+ };
+}
+$('insert').onclick=()=>dictionary(true);
+$('dictionary').onclick=()=>dictionary();
+function onTag(e){
+ const name=e.target.closest('[data-label]')?.dataset.label;
+ if(name)viewMotion(name);
+}
+$('flow').onclick=onTag;
+const demo={prompt:'你觉得他最近为什么总一个人待着？',answer:'你说他究竟怎么了，*低头沉思*我实在不清楚他在想啥',mode:'mix'};
+function preview(example=false){
+ const info=example?analyze(cards[0],demo):analyze(current());
+ const ok=!info.error,row=ok?trainingRow(info):null;
+ const exampleButton='<button class="link" id="demoPreview">查看示例转换 '+icon('arrow')+'</button>';
+ const steps=info.actions.map((p,i)=>!p.plan?'':'<details><summary>动作 '+(i+1)+' · '+esc(p.label)+' → ardy_motion</summary>'+
+  '<p class="info">'+description(p.plan)+'</p><pre>'+esc(pretty(p.plan))+'</pre><button data-plan="'+i+'" class="outline">下载动作 plan.json</button></details>').join('');
+ modal(example?'转换示例 · 不计入采集':'转换预览',
+  '<h3>保留的原文</h3><div class="tint" style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(info.raw||'请先在回答框里写下你的回答。')+'</div>'+
+  (info.raw?'<h3 class="gap">输出顺序</h3><div id="readOrder" style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:2.35">'+pieceView(info)+'</div>':'')+
+  (ok?steps+(info.actions.length?'<details '+(example?'open':'')+'><summary>原文顺序与 MCP 请求</summary><pre>'+esc(pretty(motionSequence(example?'demo':current().id,info)))+'</pre></details>':'')+
+   '<details '+(example?'':'open')+'><summary>Qwen 训练消息 · '+row.messages.length+' 条</summary><pre>'+esc(pretty(row.messages))+'</pre></details>'+
+   (row.tools.length?'<details><summary>可用工具定义</summary><pre>'+esc(pretty(row.tools))+'</pre></details>':'')+
+   '<p class="info gap">文字保留在 assistant.content，动作独立写入 tool_calls。后面还有内容时，插入模拟的 {"planned":true} 供下一轮继续。末尾动作不补台词。页面不会执行动作。</p>':
+   '<p class="gap" style="color:var(--warn)">'+esc(info.error)+'</p>')+
+  '<div class="row space gap wrap">'+(example?'<button id="returnGuide" class="link">返回指南</button>':exampleButton)+
+  (ok&&!example?'<button id="oneRow" class="solid">'+icon('download')+'下载本条 JSONL</button>':'<button class="outline" id="previewBack">返回填写</button>')+'</div>',true);
+ if($('readOrder'))$('readOrder').onclick=onTag;
+ if($('oneRow'))$('oneRow').onclick=()=>download(current().id+'.jsonl',JSON.stringify(row)+'\n');
+ if($('previewBack'))$('previewBack').onclick=closeModal;
+ if($('demoPreview'))$('demoPreview').onclick=()=>preview(true);
+ if($('returnGuide'))$('returnGuide').onclick=guide;
+ $('modalBody').querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>download('plan.json',pretty(info.actions[Number(b.dataset.plan)].plan)));
+}
+$('previewBtn').onclick=()=>preview(!$('answer').value.trim());
+function guide(){
+ modal('填写指南',
+ '<section><h3>先按自己的习惯写</h3><p>题面是用户说的话或当时的情境，回答栏只写你希望模型学会的输出。可以改题，也可以换成自己的经历。保留你平常的用词、停顿和标点，不用写推理过程。</p>'+
+ '<p class="strong">'+esc(demo.answer)+'</p><div class="row gap"><button class="soft" id="seeDemo">查看这句的转换 '+icon('arrow')+'</button></div></section>'+
+ '<section><h3>星号内写动作</h3><p>支持 *挥手* 和 ＊点头＊。相邻的 *点头**挥手* 按顺序调用两次，同时做用 *挥手点头*。普通星号写作 \\*，反斜杠本身写作 \\\\。没有星号的小说描写仍是正文。</p>'+
+ '<p>在转换预览里点未收录的动作，选择相近的身体动作并保存。比如“低头沉思”只控制低头并保持。工具仅规划位姿，不表示读出了想法或动作已经成功。点“另存为新动作”可调整参数。</p></section>'+
+ '<section><h3>第一轮收集 240 条</h3><p>100 条对白与动作、20 条无声动作、20 条工具可用但只说话、100 条中文写作。每组 16 条训练、2 条验证、2 条测试。前 24 题覆盖 12 组，适合先检查转换和训练流程。这个数量是手写试验的起点，可以根据验证表现增补薄弱场景。</p>'+
+ '<p>点左侧分类可以连续填同一组。从场景库选择“按全部场景继续”可恢复混合顺序。点完成或按 Ctrl + Enter 才纳入导出。修改后需再次完成。题面相同的样本不会重复导出，改写同一事件时也请放在同一分组和数据集。</p></section>'+
+ '<section><h3>保存与训练</h3><p>只存到当前浏览器的本地存储。换浏览器、换文件路径或清除缓存前，先下载进度备份。备份含未完成原文，请妥善保管。导出前请去掉真实姓名、私密聊天和密钥。</p>'+
+ '<p>使用 <a href="https://huggingface.co/Qwen/Qwen3.8-27B" target="_blank" rel="noreferrer">Qwen3.8-27B</a> 的<a href="https://huggingface.co/Qwen/Qwen3.8-27B/blob/main/chat_template.jinja" target="_blank" rel="noreferrer">官方模板</a>，关闭思考模式并只监督助手部分。<a href="https://research.google.com/colaboratory/faq.html" target="_blank" rel="noreferrer">Colab 可用 GPU 不固定</a>，先检查分配的显存，再用一小批样本试跑。不要把验证或测试行混进训练。</p>'+
+ '<p>这个页面保留仓库里的 ardy_motion 参数定义。当前 Java 身体规划入口只接收一次空正文调用，混排对话需要另接支持多轮的宿主。</p></section>',true);
+ $('seeDemo').onclick=()=>preview(true);
+}
+$('guide').onclick=guide;
+function download(name,content){
+ const a=document.createElement('a');
+ const blob=content instanceof Blob?content:new Blob([content],{type:name.endsWith('jsonl')?'application/x-ndjson':'application/json'});
+ a.download=name;a.href=URL.createObjectURL(blob);
+ document.body.append(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+function stamp(){return new Date().toISOString().replace(/[-:]/g,'').slice(0,15)}
+function backup(){download('yandong-progress-'+stamp()+'.json',pretty(state))}
+$('saveBackup').onclick=backup;
+$('loadBackup').onclick=()=>$('restore').click();
+$('restore').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ e.target.value='';
+ try{
+  const data=verifyData(JSON.parse(await f.text()));
+  const summary=d=>Object.values(d.records).filter(r=>r.done).length+' 条完成，'+Object.values(d.records).filter(r=>!r.done&&r.answer).length+' 条草稿，'+d.custom.length+' 个自定义动作';
+  modal('恢复进度','<p>此操作会用所选备份替换当前进度。建议先下载当前版本。</p>'+
+   '<div class="tint gap"><p>当前　'+summary(state)+'</p><p>备份　'+summary(data)+'</p></div>'+
+   '<div class="row gap wrap space"><button class="link" id="beforeRestore">先备份当前版本</button><button class="outline" id="abort">取消</button><button class="solid" id="restoreOK">确认替换</button></div>');
+  $('beforeRestore').onclick=backup;$('abort').onclick=closeModal;
+  $('restoreOK').onclick=()=>{
+   state=data;save();closeModal();render();
+   notify(unsafeStorage?'已载入本页，当前浏览器无法持久保存。':'已恢复进度',unsafeStorage);
+  };
+ }catch(err){notify('无法恢复，原进度未变。'+err.message,true)}
+};
+// Portable, uncompressed ZIP. The archive is generated locally and includes no browser storage.
+const encode=new TextEncoder();
+const crcTable=Array.from({length:256},(_,c)=>{
+ for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0);
+ return c>>>0;
+});
+function zip(files){
+ const local=[],central=[],today=new Date();
+ const date=(today.getFullYear()-1980)*512+(today.getMonth()+1)*32+today.getDate();
+ const time=today.getHours()*2048+today.getMinutes()*32+(today.getSeconds()>>1);
+ function header(length,values){
+  const b=new Uint8Array(length),v=new DataView(b.buffer);let pos=0;
+  for(const [n,size] of values){
+   if(size===4)v.setUint32(pos,n,true);else v.setUint16(pos,n,true);
+   pos+=size||2;
+  }
+  return b;
+ }
+ let offset=0;
+ for(const [file,str] of Object.entries(files)){
+  const name=encode.encode(file),data=encode.encode(str);
+  let crc=-1;
+  for(const byte of data)crc=crcTable[(crc^byte)&255]^(crc>>>8);
+  const common=[[20],[2048],[0],[time],[date],[~crc,4],[data.length,4],[data.length,4],[name.length],[0]];
+  const h=header(30,[[0x04034b50,4],...common]);
+  local.push(h,name,data);
+  central.push(header(46,[[0x02014b50,4],[20],...common,[0],[0],[0],[0,4],[offset,4]]),name);
+  offset+=h.length+name.length+data.length;
+ }
+ const n=central.length/2;
+ const end=header(22,[[0x06054b50,4],[0],[0],[n],[n],[central.reduce((m,b)=>m+b.length,0),4],[offset,4],[0]]);
+ return new Blob([...local,...central,end],{type:'application/zip'});
+}
+function notebook(){
+ const md=source=>({cell_type:'markdown',metadata:{},source});
+ const code=source=>({cell_type:'code',execution_count:null,metadata:{},outputs:[],source});
+ const cells=[
+  md('# 言动集 · Qwen3.8-27B 文本后训练检查\n\n在 Google Colab 上传本笔记本。先运行安装单元，再选择从采集页下载的 ZIP。只需 CPU 和分词器，无需模型权重。上传后文件会进入当前 Colab 运行时，请先确认已脱敏。\n\n本笔记本只检查语料，不启动训练。保留对话结构，关闭思考模式，检查动作片段和后续对白是否都在助手监督区间。'),
+  code('%pip -q install -U "transformers>=5.8.1,<6" "jinja2>=3.1.4"'),
+  code([
+   'import io, json, zipfile',
+   'from google.colab import files',
+   'from transformers import AutoTokenizer',
+   'uploaded = files.upload()',
+   'payload = next(body for name, body in uploaded.items() if name.lower().endswith(".zip"))',
+   'with zipfile.ZipFile(io.BytesIO(payload)) as z:',
+   '    rows = {s: [json.loads(line) for line in z.read(s+".jsonl").splitlines() if line.strip()]',
+   '            for s in ("train", "validation", "test")}',
+   'tok = AutoTokenizer.from_pretrained("Qwen/Qwen3.8-27B")',
+   'print({s: len(rs) for s, rs in rows.items()})'
+  ].join('\n')),
+  code([
+   'def encode_row(row):',
+   '    out = tok.apply_chat_template(row["messages"], tools=row["tools"] or None,',
+   '        enable_thinking=False, add_generation_prompt=False, tokenize=True,',
+   '        return_dict=True, return_assistant_tokens_mask=True)',
+   '    ids, mask = out["input_ids"], out["assistant_masks"]',
+   '    assert len(ids) == len(mask) and any(mask), "缺少助手监督区间，请核对模板版本"',
+   '    target = tok.decode([x for x, flag in zip(ids, mask) if flag])',
+   '    assert target.count("<tool_call>") == sum(len(m.get("tool_calls", [])) for m in row["messages"])',
+   '    return {"input_ids": ids, "attention_mask": out["attention_mask"],',
+   '            "labels": [x if flag else -100 for x, flag in zip(ids, mask)]}',
+   '',
+   'encoded = {s: [encode_row(r) for r in rs] for s, rs in rows.items()}',
+   'for s, data in encoded.items():',
+   '    sizes = sorted(len(e["input_ids"]) for e in data)',
+   '    if sizes:',
+   '        print(s, "样本数", len(sizes), "总 tokens", sum(sizes), "最长", max(sizes),',
+   '              "超过 2048", sum(n > 2048 for n in sizes))',
+   '    else:',
+   '        print(s, "还没有已完成的样本")',
+   'train_rows = encoded["train"]',
+   'validation_rows = encoded["validation"]'
+  ].join('\n')),
+  md('## 后续训练\n\n只用 train_rows 更新参数，用 validation_rows 选择配置。test 留到最后评估。工具和正文的长度差异较大，先检查最长样本，避免截断动作后的台词。Colab 的 GPU 和可用时长会变，确认运行时显存后再决定能否加载 27B 量化模型和适配器。\n\n[模型与分词器](https://huggingface.co/Qwen/Qwen3.8-27B) · [训练格式](https://huggingface.co/docs/trl/en/sft_trainer) · [Colab 资源限制](https://research.google.com/colaboratory/faq.html)')
+ ];
+ return pretty({nbformat:4,nbformat_minor:4,metadata:{kernelspec:{name:'python3',display_name:'Python 3',language:'python'}},cells});
+}
+function collect(){
+ verifyData(state);
+ const sets={train:[],validation:[],test:[]},raw=[],sequences=[];
+ for(const c of cards){
+  const r=record(c);
+  if(!r.done)continue;
+  const info=analyze(c);
+  sets[c.split].push(trainingRow(info));
+  sequences.push({split:c.split,...motionSequence(c.id,info)});
+  raw.push({id:c.id,split:c.split,mode:info.mode,title:c.title,prompt:info.question,answer:info.raw});
+ }
+ return {sets,raw,sequences};
+}
+const jsonl=rs=>rs.map(x=>JSON.stringify(x)+'\n').join('');
+function filesFor({raw,sets,sequences}){
+ const names=new Set(raw.flatMap(r=>parseAnswer(r.answer).map(p=>p.label)));
+ return {
+  'originals.jsonl':jsonl(raw),
+  'mcp_sequences.jsonl':jsonl(sequences),
+  'train.jsonl':jsonl(sets.train),
+  'validation.jsonl':jsonl(sets.validation),
+  'test.jsonl':jsonl(sets.test),
+  'motions.json':pretty({...CONTRACT,custom:state.custom.filter(x=>names.has(x.name))}),
+  'colab_check.ipynb':notebook(),
+  'README.txt':[
+   '言动集 · Qwen/Qwen3.8-27B · 个人监督微调语料',
+   'originals.jsonl 是保留星号的原始问答。motions.json 保存动作映射和工具定义。两者只作存档。',
+   'mcp_sequences.jsonl 按原始顺序保存文本段与 JSON-RPC tools/call 请求。它用于核对语序，不包含反馈，请勿当作额外训练行。',
+   'train.jsonl 用于训练。validation.jsonl 用于调参。test.jsonl 留作最终测试。空文件表示该集合还没有完成的题。',
+   '每行是一个样本。同一问答中的动作与后续文字始终留在一起。相同 split 的原文与训练行按相同顺序排列。',
+   '用 Python 逐行 json.loads 后将 messages 与 tools 传给官方模板，arguments 保持对象。使用 enable_thinking=False 和 assistant_masks。',
+   '动作之间的 {"planned":true} 是模拟规划回执，无任何真实执行。末尾调用不追加回答，原文中的动作标记不进入助手正文。',
+   '把 colab_check.ipynb 导入 Colab，按提示选择该 ZIP 可检查模板、总长度与助手监督区间。不下载大模型，不训练。',
+   '当前 Java 的单动作规划接口不支持一边输出正文一边动作，部署时需要支持混排的对话宿主。',
+   '本包不含草稿。换设备前请单独下载进度备份。'
+  ].join('\n')
+ };
+}
+function exportDialog(){
+ try{
+  const data=collect(),n=data.raw.length;
+  const draft=cards.filter(c=>rowStatus(c)==='草稿').length;
+  const count=Object.values(data.sets).flat().reduce((n,r)=>n+r.messages.filter(m=>m.tool_calls).length,0);
+  const summary=Object.entries(data.sets).map(([key,rs])=>'<span>'+splitNames[key]+'集 <b class="accent num">'+rs.length+'</b> / '+(key==='train'?192:24)+'</span>').join('');
+  modal('导出数据',
+   '<h3>已完成 '+n+' 条，共 '+count+' 次身体动作</h3>'+
+   '<div class="row wrap space tint gap">'+summary+'</div>'+
+   '<p class="info gap">'+(draft?draft+' 条草稿仅保留在进度备份中。':'只导出点过“完成”的回答。')+' 训练、验证和测试按场景固定划分。请先确认回答中没有个人隐私。</p>'+
+   '<hr><h3>训练数据包</h3><p class="info">含带星号的原文、分段的 MCP 请求、动作词典、三份 Qwen 训练与评估文件和 Colab 检查笔记本。预览和导出只在本机运行。</p>'+
+   '<div class="row gap wrap"><button id="downloadSet" class="solid" '+(!n?'disabled':'')+'>'+icon('download')+'下载完整 ZIP</button>'+
+   '<button id="downloadRaw" class="outline" '+(!n?'disabled':'')+'>仅下载原文</button><button id="getNotebook" class="link">Colab 检查笔记本</button></div>'+
+   '<hr><h3>填写进度</h3><p class="info">备份含草稿、修改过的题面、标记与自定义动作，可导入本页接着写。建议每次写完后下载一次。</p>'+
+   '<div class="row gap wrap"><button class="outline" id="backupHere">'+icon('archive')+'下载进度备份</button><button class="link" id="importHere">从备份恢复</button></div>');
+  $('downloadSet').onclick=()=>download('yandong-'+n+'-'+stamp()+'.zip',zip(filesFor(data)));
+  $('downloadRaw').onclick=()=>download('originals.jsonl',jsonl(data.raw));
+  $('getNotebook').onclick=()=>download('colab_check.ipynb',notebook());
+  $('backupHere').onclick=backup;
+  $('importHere').onclick=()=>{closeModal();$('restore').click()};
+ }catch(e){notify('导出校验未通过。'+e.message,true)}
+}
+$('export').onclick=exportDialog;
+render();
+</script>
+</body>
+</html>

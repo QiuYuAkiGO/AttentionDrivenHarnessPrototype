@@ -1,0 +1,19 @@
+{
+  "duration_ms": 3000,
+  "forward_mm": 0,
+  "right_mm": 0,
+  "turn_deg": 0,
+  "targets": [
+    {"at_ms": 700, "joint": "right_hand", "right_mm": 255, "up_mm": 1710, "forward_mm": 250},
+    {"at_ms": 1000, "joint": "right_hand", "right_mm": 545, "up_mm": 1670, "forward_mm": 240},
+    {"at_ms": 1300, "joint": "right_hand", "right_mm": 255, "up_mm": 1710, "forward_mm": 250},
+    {"at_ms": 1600, "joint": "right_hand", "right_mm": 545, "up_mm": 1670, "forward_mm": 240},
+    {"at_ms": 1900, "joint": "right_hand", "right_mm": 255, "up_mm": 1710, "forward_mm": 250},
+    {"at_ms": 2750, "joint": "right_hand", "right_mm": 260, "up_mm": 950, "forward_mm": 100}
+  ],
+  "look": [
+    {"at_ms": 400, "yaw_deg": 0, "pitch_deg": 0},
+    {"at_ms": 770, "yaw_deg": 0, "pitch_deg": -22},
+    {"at_ms": 1150, "yaw_deg": 0, "pitch_deg": 0}
+  ]
+}

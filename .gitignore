@@ -1,4 +1,6 @@
 target/
+.vrlite/
+__pycache__/
 runs/
 *.local.properties
 .idea/

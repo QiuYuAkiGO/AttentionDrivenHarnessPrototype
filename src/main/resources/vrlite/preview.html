@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VRlite · 动作回放</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f0f5fe;--muted:#99aabd;--line:#304255;--mint:#74e7ce;--orange:#ffac73;--sky:#87bcff}
+body{margin:0;background:#0c121c;color:var(--ink);font:14px/1.6 "Microsoft YaHei UI",system-ui,sans-serif}
+main{width:min(1250px,96vw);margin:0 auto;padding:26px 12px}
+header,footer,.row,nav{display:flex;align-items:center;gap:14px}
+header{justify-content:space-between;margin-bottom:20px}
+h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:.03em}h2{font-size:16px}
+header b,code,time,.mono{font:13px/1.6 Consolas,monospace;font-variant-numeric:tabular-nums}
+header b{color:var(--mint);letter-spacing:.1em}small,p,code{color:var(--muted)}
+section{display:grid;grid-template-columns:minmax(0,1fr) 322px;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#131d2a}
+#stage{height:clamp(450px,67vh,760px);position:relative;background:radial-gradient(ellipse at 48% 38%,#263e54,#111c2a 74%)}
+canvas{width:100%;height:100%;display:block;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+nav{position:absolute;left:20px;top:18px;gap:6px}
+#hint{position:absolute;bottom:14px;left:20px;pointer-events:none;letter-spacing:.04em}
+button{background:#182535;border:1px solid #3c5266;color:var(--ink);border-radius:8px;padding:7px 13px;font:inherit;cursor:pointer}
+button:hover{background:#30455a}button[aria-pressed=true],#play{background:var(--mint);color:#091727;border-color:var(--mint);font-weight:600}
+aside{border-left:1px solid var(--line);padding:22px;display:flex;flex-direction:column;gap:12px;max-height:clamp(450px,67vh,760px)}
+#pose{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;padding:10px 0;border-block:1px solid var(--line)}
+#pose strong{display:block;font:20px/1.55 Consolas,monospace}#pose span{color:var(--muted);font-size:12px}
+#keys{overflow:auto;scrollbar-width:thin;min-height:90px}#keys button{background:none;text-align:left;width:100%;border:0;border-radius:6px;display:grid;grid-template-columns:54px 1fr;align-items:center;padding:9px}
+#keys button:hover,#keys .active{background:#263a4e}
+#keys time{color:#a7bdcc}#keys span{font-size:13px}#keys small{display:block;font:12px/1.5 Consolas,monospace}
+footer{padding:18px 22px;background:#131d2a;grid-column:1/-1;border-top:1px solid var(--line)}
+#seek{flex:1;min-width:50px;accent-color:var(--mint);cursor:pointer}
+#play{min-width:72px}#legend{justify-content:space-between;margin-top:12px;flex-wrap:wrap}
+i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+#trace{margin-left:5px}
+@media(max-width:780px){
+main{padding:16px 4px}header{align-items:start}header code{font-size:11px;text-align:right}h1{font-size:19px}
+section{display:flex;flex-direction:column}#stage{height:54vh;min-height:350px}aside{order:3;max-height:370px;border:0;border-top:1px solid var(--line)}
+footer{padding:12px;gap:8px}nav{left:12px;top:12px}button{font-size:12px;padding:6px 10px}#play{min-width:54px}#legend{font-size:12px}}
+</style>
+<main>
+<header><div><b>VRlite / ARDY</b><h1>身体动作回放</h1></div><code id="model"></code></header>
+<section>
+<div id="stage">
+<canvas aria-label="可旋转的人体动作回放"></canvas>
+<nav><button id="front">正面</button><button id="side">侧面</button><button id="trace" aria-pressed="true">手腕轨迹</button></nav>
+<small id="hint">拖动旋转视角　·　空格播放或暂停</small>
+</div>
+<aside>
+<h2>跟踪器高度 <small>　mm</small></h2>
+<div id="pose"></div>
+<div class="row" style="justify-content:space-between"><h2>动作目标</h2><small id="count"></small></div>
+<p id="route"></p>
+<small>关节位置依次为右、上、前（mm）</small>
+<div id="keys"></div>
+</aside>
+<footer>
+<button id="play">暂停</button>
+<time id="now"></time><input aria-label="播放进度" type="range" id="seek" min="0" step="1" value="0"><time id="total"></time>
+<button id="speed" aria-label="切换播放速度">1×</button>
+</footer>
+</section>
+<div id="legend" class="row"><div class="row"><span><i style="background:var(--mint)"></i>左手</span><span><i style="background:var(--orange)"></i>右手</span><span><i style="background:var(--sky)"></i>头部</span></div><small id="frame"></small></div>
+</main>
+<script id="data" type="application/json">__MOTION_DATA__</script>
+<script>
+const {clip,plan,planner}=JSON.parse(document.querySelector('#data').textContent);
+const $=id=>document.getElementById(id), canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d');
+const {frames,fps,joints}=clip, last=frames.length-1, duration=frames.length/fps;
+const names={head:'头部',left_hand:'左手',right_hand:'右手',left_foot:'左脚',right_foot:'右脚',look:'视线'};
+const mint='#74e7ce', orange='#ffac73', sky='#87bcff';
+const color=joint=>joint.startsWith('left')?mint:joint.startsWith('right')?orange:sky;
+const keys=[...plan.targets,...plan.look.map(k=>({...k,joint:'look'}))].sort((a,b)=>a.at_ms-b.at_ms);
+$('model').textContent=planner+'  /  '+clip.model;
+$('count').textContent=keys.length+' 个时间点';
+$('route').textContent=[
+  plan.forward_mm?(plan.forward_mm>0?'前进 ':'后退 ')+Math.abs(plan.forward_mm)+' mm':'',
+  plan.right_mm?(plan.right_mm>0?'右移 ':'左移 ')+Math.abs(plan.right_mm)+' mm':'',
+  plan.turn_deg?(plan.turn_deg>0?'右转 ':'左转 ')+Math.abs(plan.turn_deg)+'°':''
+].filter(Boolean).join(' · ')||'原地';
+$('seek').max=last;
+$('total').textContent=duration.toFixed(2)+'s';
+let az=.33, tilt=.12, playing=true, rate=1, playhead=0, prev=performance.now(), trails=true;
+const buttons=keys.map(k=>{
+  const b=document.createElement('button'), t=document.createElement('time'),label=document.createElement('span'),value=document.createElement('small');
+  t.textContent=(k.at_ms/1000).toFixed(2)+'s';
+  label.textContent=names[k.joint]; label.style.color=color(k.joint);
+  value.textContent=k.joint==='look'?'yaw '+k.yaw_deg+'°   pitch '+k.pitch_deg+'°':[k.right_mm,k.up_mm,k.forward_mm].join('  /  ');
+  label.append(value); b.append(t,label); $('keys').append(b);
+  b.onclick=()=>seek(Math.round(k.at_ms/plan.duration_ms*last)); return b;
+});
+function toggle(active){playing=active;$('play').textContent=active?'暂停':'播放'}
+function seek(frame){toggle(false);playhead=frame/fps;draw(frame)}
+$('play').onclick=()=>toggle(!playing);
+$('seek').oninput=e=>seek(+e.target.value);
+$('front').onclick=()=>{az=0;tilt=.07;redraw()};
+$('side').onclick=()=>{az=Math.PI/2;tilt=.07;redraw()};
+$('trace').onclick=()=>{$('trace').setAttribute('aria-pressed',trails=!trails);redraw()};
+$('speed').onclick=()=>{rate=rate===1?.5:rate===.5?.25:1;$('speed').textContent=rate+'×'};
+document.onkeydown=e=>{if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle(!playing)}};
+canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
+canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){az-=e.movementX*.01;tilt=Math.max(-.2,Math.min(.95,tilt+e.movementY*.006));redraw()}};
+const idx=name=>joints.indexOf(name);
+const avg=(a,b)=>a.map((v,i)=>(v+b[i])/2);
+const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+const current=()=>Math.min(last,Math.floor(playhead*fps+1e-6));
+const redraw=()=>draw(current());
+new ResizeObserver(redraw).observe(canvas);
+function draw(i){
+  const f=frames[i],j=name=>f.joints_mm[idx(name)], w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio,2);
+  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  const ca=Math.cos(az),sa=Math.sin(az),ct=Math.cos(tilt),st=Math.sin(tilt),scale=Math.min(h/2320,w/2110);
+  // Orbit around the moving root. The camera starts in front of the person (-Z).
+  function project(p){
+    const x=p[0]-f.root_mm[0],y=p[1]-945,z=p[2]-f.root_mm[2],d=sa*x-ca*z;
+    return [w/2+scale*(-ca*x-sa*z),h*.5-scale*(ct*y-st*d),ct*d+st*y];
+  }
+  function line(a,b,width,fill){
+    ctx.beginPath();ctx.lineCap='round';ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);
+    ctx.lineWidth=width;ctx.strokeStyle=fill;ctx.stroke();
+  }
+  for(let a=-6000;a<=6000;a+=400){
+    const shade=a===0?'#52748988':'#68859830';
+    line(project([a,0,-6000]),project([a,0,6000]),1,shade);
+    line(project([-6000,0,a]),project([6000,0,a]),1,shade);
+  }
+  const center=project(f.root_mm);
+  ctx.fillStyle='#060e1b70';ctx.beginPath();ctx.ellipse(center[0],center[1],scale*420,scale*65,0,0,Math.PI*2);ctx.fill();
+  if(trails) for(const [name,c] of [['RightHand',orange],['LeftHand',mint]]){
+    for(let t=Math.max(1,i-22);t<=i;t++){
+      ctx.globalAlpha=.8*(1-(i-t)/23);
+      line(project(frames[t-1].joints_mm[idx(name)]),project(frames[t].joints_mm[idx(name)]),2.4,c);
+    }
+  }
+  ctx.globalAlpha=1;
+  const parts=[];
+  function rod(a,b,r,fill,offset=0){
+    const pa=project(a),pb=project(b);
+    parts.push({z:(pa[2]+pb[2])/2+offset,pa,pb,r:r*scale,fill});
+  }
+  const white='#d7e6ee', blue='#708ea7', dark='#324a61';
+  for(const [side,c] of [['Left',mint],['Right',orange]]){
+    const at=part=>j(side+part), arm=at('Arm'),elbow=at('ForeArm'),hand=at('Hand'),hip=at('Leg'),knee=at('Shin'),foot=at('Foot');
+    rod(hip,knee,69,dark);rod(mix(hip,knee,.14),mix(hip,knee,.78),79,white);
+    rod(knee,foot,52,dark);rod(mix(knee,foot,.19),mix(knee,foot,.85),61,blue);
+    rod(foot,at('ToeBase'),52,white);
+    rod(arm,elbow,51,dark);rod(mix(arm,elbow,.08),mix(arm,elbow,.7),60,white);
+    rod(elbow,hand,43,dark);rod(mix(elbow,hand,.2),mix(elbow,hand,.73),51,white);
+    rod(mix(elbow,hand,.84),hand,46,c,4);
+    rod(hand,at('HandMiddleEnd'),35,c);rod(hand,at('HandThumbEnd'),21,c);
+  }
+  const hips=j('Hips'),chest=j('Chest'),neck=j('Neck1'),head=j('Head'),eyes=avg(j('LeftEye'),j('RightEye'));
+  rod(j('LeftLeg'),j('RightLeg'),108,blue);
+  rod(hips,chest,111,dark);rod(chest,mix(chest,neck,.62),139,white);
+  rod(j('LeftShoulder'),j('RightShoulder'),87,white);
+  rod(neck,head,65,dark);
+  rod(head,mix(head,eyes,.6),119,white);
+  const eyeL=j('LeftEye'),eyeR=j('RightEye');
+  rod(mix(eyeL,eyeR,-.42),mix(eyeR,eyeL,-.42),47,dark);
+  rod(eyeL,eyeR,12,sky,6);
+  parts.sort((a,b)=>a.z-b.z);
+  for(const {pa,pb,r,fill} of parts){
+    const dx=pb[0]-pa[0],dy=pb[1]-pa[1],len=Math.hypot(dx,dy)||1, u=dy/len*r,v=-dx/len*r;
+    const g=ctx.createLinearGradient(pa[0]-u,pa[1]-v,pa[0]+u,pa[1]+v);
+    g.addColorStop(0,'#0a162944');g.addColorStop(.42,'#ffffff30');g.addColorStop(1,'#0a16296b');
+    line(pa,pb,r*2+1,'#0a152748');line(pa,pb,r*2,fill);line(pa,pb,r*2,g);
+  }
+  $('pose').replaceChildren(...['left_hand','head','right_hand'].map((joint,k)=>{
+    const div=document.createElement('div'), title=document.createElement('span'),n=document.createElement('strong');
+    title.textContent=names[joint];n.textContent=f.trackers_mm[[1,0,2][k]][1];n.style.color=color(joint);
+    div.append(title,n);return div;
+  }));
+  $('seek').value=i;$('now').textContent=(i/fps).toFixed(2)+'s';
+  $('frame').textContent='SOMA 30  ·  '+fps+' fps  ·  '+(i+1)+' / '+frames.length;
+  const active=keys.findLastIndex(k=>Math.round(last*k.at_ms/plan.duration_ms)<=i);
+  buttons.forEach((b,k)=>b.classList.toggle('active',k===active));
+}
+let rendered=-1;
+function animate(now){
+  if(playing) playhead=(playhead+Math.min((now-prev)/1000,.1)*rate)%duration;
+  prev=now;
+  if(current()!==rendered){rendered=current();redraw()}
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+</script>
+</html>

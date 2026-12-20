@@ -1,4 +1,51 @@
 {
+  "ardy_motion": {
+    "name": "ardy_motion",
+    "description": "规划一次短动作，移动和转向以起始朝向为准。关节坐标以当时脚下为原点，正方向为角色自身的右、上、前，单位毫米。时间从零开始，单位毫秒。左右看或点头用 look。",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["duration_ms", "forward_mm", "right_mm", "turn_deg", "targets", "look"],
+      "properties": {
+        "duration_ms": {"type": "integer", "minimum": 1000, "maximum": 6000},
+        "forward_mm": {"type": "integer", "minimum": -3000, "maximum": 3000},
+        "right_mm": {"type": "integer", "minimum": -3000, "maximum": 3000},
+        "turn_deg": {"type": "integer", "minimum": -180, "maximum": 180, "description": "身体向右为正，向左为负"},
+        "targets": {
+          "type": "array", "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["at_ms", "joint", "right_mm", "up_mm", "forward_mm"],
+            "properties": {
+              "at_ms": {"type": "integer", "minimum": 0, "maximum": 6000},
+              "joint": {"type": "string", "enum": ["left_hand", "right_hand", "head", "left_foot", "right_foot"]},
+              "right_mm": {"type": "integer", "minimum": -950, "maximum": 950},
+              "up_mm": {"type": "integer", "minimum": 0, "maximum": 2100},
+              "forward_mm": {"type": "integer", "minimum": -750, "maximum": 950}
+            }
+          }
+        },
+        "look": {
+          "type": "array", "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["at_ms", "yaw_deg", "pitch_deg"],
+            "properties": {
+              "at_ms": {"type": "integer", "minimum": 0, "maximum": 6000},
+              "yaw_deg": {"type": "integer", "minimum": -75, "maximum": 75, "description": "向右为正"},
+              "pitch_deg": {"type": "integer", "minimum": -50, "maximum": 50, "description": "抬头为正"}
+            }
+          }
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object", "additionalProperties": false, "required": ["planned"],
+      "properties": {"planned": {"type": "boolean"}}
+    }
+  },
   "read_topics": {
     "name": "read_topics",
     "description": "读取当前受众可见的专题事实、对应原文及最新增量原话。一次声明完整子问题与选页计划（1–8 个子问题，整问最多 5 个不同专题名；目录无匹配页时可传空数组以获取增量）。成功后计划冻结，不可追加。",

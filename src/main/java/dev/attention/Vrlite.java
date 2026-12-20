@@ -9,9 +9,13 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** 两种入口互斥。桥接失败时绝不自动以新身份入房。 */
+/** 各入口互斥。桥接失败时绝不自动以新身份入房。 */
 final class Vrlite {
   static void run(Map<String, String> opts) throws Exception {
+    if (opts.containsKey("body") || opts.containsKey("body-plan")) {
+      VrliteBody.run(opts);
+      return;
+    }
     boolean actor = opts.containsKey("actor");
     var allowed = actor ? Set.of("actor", "identity-dir", "chat", "grab")
                         : Set.of("bridge", "chat", "grab", "status");
@@ -19,10 +23,7 @@ final class Vrlite {
         || (actor ? !opts.containsKey("identity-dir") : !opts.containsKey("bridge") || opts.size() > 2))
       throw new IllegalArgumentException("VRlite 参数无效，请查看 --help");
     if (actor) {
-      String invite = System.console() == null
-          ? new BufferedReader(new InputStreamReader(System.in, UTF_8)).readLine()
-          : new String(Objects.requireNonNull(System.console().readPassword("VRlite 邀请码: ")));
-      if (invite == null || invite.isBlank()) throw new IllegalArgumentException("缺少邀请码");
+      String invite = readInvite();
       Process process = new ProcessBuilder(actorCommand(opts, invite))
           .redirectError(ProcessBuilder.Redirect.DISCARD).start();
       var report = new FutureTask<>(() -> actorReport(process.inputReader(UTF_8), opts.containsKey("grab")));
@@ -60,7 +61,15 @@ final class Vrlite {
     }
   }
 
-  private static void stop(Process process) throws IOException, InterruptedException {
+  static String readInvite() throws IOException {
+    String invite = System.console() == null
+        ? new BufferedReader(new InputStreamReader(System.in, UTF_8)).readLine()
+        : new String(Objects.requireNonNull(System.console().readPassword("VRlite 邀请码: ")));
+    if (invite == null || invite.isBlank()) throw new IllegalArgumentException("缺少邀请码");
+    return invite;
+  }
+
+  static void stop(Process process) throws IOException, InterruptedException {
     if (process.isAlive() && !process.destroyForcibly().waitFor(2, TimeUnit.SECONDS))
       throw new IOException("VRlite 子进程未退出");
   }

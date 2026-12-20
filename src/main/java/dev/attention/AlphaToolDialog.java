@@ -114,7 +114,7 @@ final class AlphaToolDialog implements AutoCloseable {
   }
 
   /** 按 02 附录输入声明使用的关键字校验类型、范围及闭合字段，返回首个错误指针。 */
-  private static String violation(JsonNode schema, JsonNode v, String path) {
+  static String violation(JsonNode schema, JsonNode v, String path) {
     for (var sub : schema.path("allOf")) if (violation(sub,v,path)!=null) return path;
     if (schema.has("enum")) {
       boolean found = false;
