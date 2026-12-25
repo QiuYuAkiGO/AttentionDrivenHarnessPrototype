@@ -2,6 +2,12 @@
 
 原型默认串行评分和执行，云模式使用 **DeepSeek-V4.1-Flash**。主模型在已提交的现场上同批评估当前焦点与待办，Java 按重要度、紧急度及其变化率计算优先级。发生一次抢占后，普通事件继续入队，满 **30 秒**后在步骤边界重新择优。事件的布尔字段 `isCritical` 默认为 `false`。已到执行时刻的加急事件会立即撤销当前请求并切换焦点。每次实际抢占重新开始冷却，任务自然完成后的接续可以立即发生。[串行原型方案](docs/cognitive-forking.md)
 
+## 分支、相关仓库与实验产物
+
+- **分支约定**：日常开发在 `develop` 分支进行；到达里程碑节点时，通过 Pull Request 将 `develop` 合入 `main`。
+- **相关仓库**：Memory v2 长期记忆服务位于独立仓库 [QiuYuAkiGO/neuralcloud-memory](https://github.com/QiuYuAkiGO/neuralcloud-memory)（构建产物为 `neuralcloud-memory-2.0.0-SNAPSHOT.jar`）。本仓库的主线通过 HTTP 接口使用它，不再在侧分支维护该服务的源码。
+- **实验产物（`runs/`）**：`runs/` 已移出 Git 跟踪并保留在 `.gitignore` 中。评测与回放命令默认把结果写入本地 `runs/`；下文提到的历史实验报告、轨迹与冻结 JAR 均指本机 `runs/` 下的归档文件，不随仓库克隆分发。
+
 ## 启动本次原型
 
 VRlite 已接入[语言模型工具调用与 ARDY 身体控制原型](docs/vrlite-body.md)。用 `vrlite --body "原地挥右手并点头"` 可生成离线全身回放。指定身体 Actor 后可进房验证头和双手的位姿。[原有无头 Actor 与角色 API 草案联调](docs/vrlite.md)仍可用。独立的 `vrlite` 子命令不改变 Alpha 的默认适配器。
@@ -16,7 +22,7 @@ java -jar target/attention-harness.jar evaluate --suite life --provider cloud --
 
 演示台支持投递普通或加急事件，显示冷却剩余秒数、评分批次与已交付动作。`evaluate --suite life` 用 Antigravity CLI 编写的生活及极端场景逐场运行，每题三轮。使用 `--provider mock` 可以在本地复现调度流程。云模式对评分和执行使用同一个 `ATTENTION_EXEC_*` 端点，DeepSeek 官方 API 的模型 ID 是 `deepseek-flash`。[本地演示台](http://127.0.0.1:8765/) · [模型说明](https://api-docs.deepseek.com/quick_start/pricing/)
 
-六个场景在指定云模型上各跑三轮，最终通过 18/18 场。[逐轮结果与抢占记录](runs/serial-flash-20261202/verified/report.md)
+六个场景在指定云模型上各跑三轮，最终通过 18/18 场。逐轮结果与抢占记录见本地归档 `runs/serial-flash-20261202/verified/report.md`。
 
 群聊观察台可以逐条回放多位群友的发言，也可以手动输入消息。它记录每次执行看到的原文、开始时间和群内回执。六个群聊场景已在同一份串行原型上完成两轮云端实测。[群聊实测与运行方法](docs/group-chat-lab.md)
 
@@ -26,9 +32,9 @@ TEN Turn Detection 的旁路评估复用同一批群聊样本，现有记录区�
 
 Java 21 原型的旧版配置用独立评分模型逐个评价事件，由执行模型处理当前焦点。下文使用 `--profile demo` 或 `--profile production` 复现改版前的实验。
 
-本工作区的[最终云测报告](runs/formal-v3/report.md)、[机器可读结果](runs/formal-v3/summary.json)与[同一录制的两种策略对照](runs/controlled-final/comparison.json)可直接打开。团队封存题到齐后，在项目目录运行下面的命令即可把最后 36 场写入同一份报告。题包格式见[封存题说明](docs/team-pack.md)。
+最终云测报告、机器可读结果与同一录制的两种策略对照保留在本地归档：`runs/formal-v3/report.md`、`runs/formal-v3/summary.json` 与 `runs/controlled-final/comparison.json`（持有这些归档文件的机器可直接打开）。团队封存题到齐后，在项目目录运行下面的命令即可把最后 36 场写入同一份报告。题包格式见[封存题说明](docs/team-pack.md)。
 
-2026 年 12 月 1 日的最终冻结版通过公开题和自动盲测全部 72 场，25 次抢占均恢复，重复动作、失焦提交和串任务写入均为零。正式云测的评分快照包含 0–2 条其他候选，焦点与目标单列。[初版实验](runs/formal/report.md)保留了时区换算和过早抢占的反例，[第二版实验](runs/formal-v2/report.md)保留了连接中断的反例。最终版本的确定性对照重播同一条云端轨迹，两种模式均提交 8 个相同的用户动作，中途抢占使会议提醒提前 564 毫秒，废弃 36 个模拟草稿字符。
+2026 年 12 月 1 日的最终冻结版通过公开题和自动盲测全部 72 场，25 次抢占均恢复，重复动作、失焦提交和串任务写入均为零。正式云测的评分快照包含 0–2 条其他候选，焦点与目标单列。初版实验（本地归档 `runs/formal/report.md`）保留了时区换算和过早抢占的反例，第二版实验（本地归档 `runs/formal-v2/report.md`）保留了连接中断的反例。最终版本的确定性对照重播同一条云端轨迹，两种模式均提交 8 个相同的用户动作，中途抢占使会议提醒提前 564 毫秒，废弃 36 个模拟草稿字符。
 
 以下历史命令需要原实验归档中的冻结 JAR 和独立提供的团队题包。
 

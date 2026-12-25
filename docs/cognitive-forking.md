@@ -17,9 +17,9 @@ Alpha 由一个 MASTER 处理所有会话任务。每次评分、取证、执行
 - **四维评分。** 同批返回每项的两个基础分及两条有符号的每分钟变化率。Java 从评分时刻开始做有界线性计算，两轴等权。评分有效期届满时重评。整个批次校验成功后，任务分值和状态在同一 SQLite 事务中生效。撤销后的回包不能产生用户动作。
 - **实验。** Antigravity CLI 独立编写生活场景题包及确定性回归用例。虚拟时钟检验冷却及加急中断的精确边界；指定的真实模型检验日常和极端情况下的实际交付和恢复。每场分别保存真实请求、模型返回、得分、抢占时刻、检查点和用户可见动作。云请求取消、缓存用量等结论以客户端及供应商实际可观测数据为限。[运行入口](../README.md)
 
-Antigravity CLI 1.5.21 提供了六道生活与极端场景，以及九个确定性回归用例。两份项目文件均已逐字核对 CLI 的成功响应。回归覆盖 29,999 和 30,000 毫秒的边界、业务时间快进、加急打断评分或执行、预约与失效、迟到回包和检查点恢复。[场景题包](../src/main/resources/scenarios/attention-life.json) · [JUnit 回归](../src/test/java/dev/attention/SerialSchedulingTest.java) · [作者记录与文件哈希](../runs/serial-flash-20261202/authoring/provenance.json)
+Antigravity CLI 1.5.21 提供了六道生活与极端场景，以及九个确定性回归用例。两份项目文件均已逐字核对 CLI 的成功响应。回归覆盖 29,999 和 30,000 毫秒的边界、业务时间快进、加急打断评分或执行、预约与失效、迟到回包和检查点恢复。[场景题包](../src/main/resources/scenarios/attention-life.json) · [JUnit 回归](../src/test/java/dev/attention/SerialSchedulingTest.java) · 作者记录与文件哈希（本地归档 `runs/serial-flash-20261202/authoring/provenance.json`）
 
-最终冻结版本通过 Maven 全部 48 项测试。本地模拟及 DeepSeek-V4.1-Flash 云回放各通过 18/18 场。云端的 59 次评分返回和 147 个已提交步骤均报告模型 `deepseek-flash`。21 次抢占中有 12 次加急，原任务全部恢复并完成。在途请求峰值为 1，冷却期普通抢占、重复动作、失焦提交和串任务写入均为 0。[最终云测报告](../runs/serial-flash-20261202/verified/report.md) · [本地回放报告](../runs/serial-flash-20261202/mock-verified/report.md)
+最终冻结版本通过 Maven 全部 48 项测试。本地模拟及 DeepSeek-V4.1-Flash 云回放各通过 18/18 场。云端的 59 次评分返回和 147 个已提交步骤均报告模型 `deepseek-flash`。21 次抢占中有 12 次加急，原任务全部恢复并完成。在途请求峰值为 1，冷却期普通抢占、重复动作、失焦提交和串任务写入均为 0。最终云测报告（本地归档 `runs/serial-flash-20261202/verified/report.md`） · 本地回放报告（本地归档 `runs/serial-flash-20261202/mock-verified/report.md`）
 
 <details>
 <summary>前一版架构评审稿及当时的三组对照设想</summary>

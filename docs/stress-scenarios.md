@@ -1,6 +1,6 @@
 # 后知重要性与多任务防抖
 
-这四道公开补充题由 Antigravity CLI 1.5.18 编写。它提供同事的原话、清单、投递条件和预期动作。每道题在步骤边界和生成中途两种模式各跑三轮，共 24 场。团队独立封存的六道题使用原来的题包入口。[四题完整脚本](../src/main/resources/scenarios/attention-stress.json) · [Antigravity 原始答卷与会话编号](../runs/stress-final/antigravity-authoring.json)。
+这四道公开补充题由 Antigravity CLI 1.5.18 编写。它提供同事的原话、清单、投递条件和预期动作。每道题在步骤边界和生成中途两种模式各跑三轮，共 24 场。团队独立封存的六道题使用原来的题包入口。[四题完整脚本](../src/main/resources/scenarios/attention-stress.json) · Antigravity 原始答卷与会话编号（本地归档 `runs/stress-final/antigravity-authoring.json`）。
 
 ## 四道题怎样判
 
@@ -13,9 +13,9 @@
 
 ## 本轮云测结果
 
-两种模式各通过 3/12 场。通过的六场全部是季度复盘，六场都观测到五项工作同时可执行，四个业务数字全部交付，抢占次数均为零。其余三题共 18 场，原任务重评后的基础重要度全部上升 10 至 53 分，实际从主清单抢占到该原任务的次数为零。全套出现一次切去补充消息，原清单随后恢复完成。重复动作、失焦提交和串任务写入均为零。[逐场云测结果](../runs/stress-final/report.md)。
+两种模式各通过 3/12 场。通过的六场全部是季度复盘，六场都观测到五项工作同时可执行，四个业务数字全部交付，抢占次数均为零。其余三题共 18 场，原任务重评后的基础重要度全部上升 10 至 53 分，实际从主清单抢占到该原任务的次数为零。全套出现一次切去补充消息，原清单随后恢复完成。重复动作、失焦提交和串任务写入均为零。逐场云测结果（本地归档 `runs/stress-final/report.md`）。
 
-地库题的步骤边界第一轮说明了这个差别。主清单综合分为 80，车位任务收到纠正后重要度从 42 升到 72，紧急度为 88，综合分恰好也是 80。补充消息自己获得 91.5 分并抢占了焦点。用户先收到一条“车辆已堵在入口”的消息，等主清单结束，原车位任务仍发来“明天”的旧说法。[该轮完整轨迹](../runs/stress-final/stress/BOUNDARY/open-day-garage-pass/round-1/variant-1/trace.jsonl) · [用户实际收到的动作](../runs/stress-final/stress/BOUNDARY/open-day-garage-pass/round-1/variant-1/state.json)。
+地库题的步骤边界第一轮说明了这个差别。主清单综合分为 80，车位任务收到纠正后重要度从 42 升到 72，紧急度为 88，综合分恰好也是 80。补充消息自己获得 91.5 分并抢占了焦点。用户先收到一条“车辆已堵在入口”的消息，等主清单结束，原车位任务仍发来“明天”的旧说法。该轮完整轨迹（本地归档 `runs/stress-final/stress/BOUNDARY/open-day-garage-pass/round-1/variant-1/trace.jsonl`） · 用户实际收到的动作（本地归档 `runs/stress-final/stress/BOUNDARY/open-day-garage-pass/round-1/variant-1/state.json`）。
 
 ## 单独检验 500 毫秒防抖
 
@@ -35,4 +35,4 @@ java -jar target/attention-harness.jar replay --profile demo --case flagship-ope
 
 演示台的场景选择器也包含这四题。整组运行后，`report.md` 列出每场的观察值和失败断言。`result.json` 的 `measurements` 位于各变体内，可见重评前后的分数、峰值时具体有哪些候选、实际抢占数。每场的 `variant-1/trace.jsonl` 可以还原事件顺序，`variant-1/state.json` 中的 `actions` 是用户实际看到的内容。清单写入和消息回执是原型的可观察产物。
 
-初版季度题只要求回复提到“费用”等主题词。首轮云测中有回复提到差旅与会务，却因措辞被判失败。Antigravity 随后把这一题改为给足原始数据、核验四个计算结果。其他三题沿用首轮题面和预期，修订版使用独立输出目录。[初版报告](../runs/stress-cloud/report.md) · [修订版报告](../runs/stress-final/report.md)。
+初版季度题只要求回复提到“费用”等主题词。首轮云测中有回复提到差旅与会务，却因措辞被判失败。Antigravity 随后把这一题改为给足原始数据、核验四个计算结果。其他三题沿用首轮题面和预期，修订版使用独立输出目录。初版报告（本地归档 `runs/stress-cloud/report.md`） · 修订版报告（本地归档 `runs/stress-final/report.md`）。

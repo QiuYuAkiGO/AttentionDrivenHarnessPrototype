@@ -31,7 +31,7 @@ java -jar target/attention-harness.jar replay --case flagship-opening-permit-hol
 
 第 **7.371 秒**，停工消息本身得到 90 分。第 **7.431 秒**，原单被重新评为重要度 88、紧急度 95，综合分 **91.5**。它超过主清单 **5 分**，当时的普通抢占门槛是 10 分，计时尚未开始。主清单继续完成了剩余五项，第 **18.732 秒**才交出焦点。第 **21.199 秒**，用户收到提示去核对并回传确认件。这里测到的是消息写入助理的本地消息箱，真实物业回传和复工情况没有观测数据。
 
-旧版六轮的确认单都在主清单完成后才获得处理。从停工消息到原单首个用户可见结果，耗时 **15.049 至 21.649 秒**。原题只有一条明确的停工消息；另外四个并行工作不能计作四次催促。[六轮原始判分](../runs/stress-final/report.md) · [第一轮原始轨迹](../runs/stress-final/stress/BOUNDARY/flagship-opening-permit-hold/round-1/variant-1/trace.jsonl)。
+旧版六轮的确认单都在主清单完成后才获得处理。从停工消息到原单首个用户可见结果，耗时 **15.049 至 21.649 秒**。原题只有一条明确的停工消息；另外四个并行工作不能计作四次催促。六轮原始判分（本地归档 `runs/stress-final/report.md`） · 第一轮原始轨迹（本地归档 `runs/stress-final/stress/BOUNDARY/flagship-opening-permit-hold/round-1/variant-1/trace.jsonl`）。
 
 ## 修改后实际发生了什么
 
@@ -39,6 +39,6 @@ java -jar target/attention-harness.jar replay --case flagship-opening-permit-hol
 
 Antigravity CLI 编写的多次催办变体中，原委托是下班前核对联系人并回传。第一次催办说明物业暂扣材料，第二次说明十几名工人和两车物料已经在等，第三次说明保安要求物料车清场，当天门头搭建可能延误。三条消息的接收时刻跨了 17 个场景分钟。[场景原文](../src/main/resources/scenarios/attention-escalation.json)。
 
-第一版仅累计重要度，六轮都等到主清单结束。加入持续催办的切换条件后，步骤边界模式通过 **3/3**，生成中途模式通过 **2/3**。边界第一轮在主清单第 3 项提交后切换，第 12.237 秒写入确认单消息，然后回来完成第 4 至 6 项。生成中途失败的一轮，三次催办后确认单为 92 分，主清单为 89 分，实际领先 3 分，门槛约为 3.67 分。[第一版云测](../runs/relative-production/escalation/report.md) · [成功轮轨迹](../runs/relative-final/escalation/escalation/BOUNDARY/flagship-fitout-nudge-escalation/round-1/variant-1/trace.jsonl) · [失败轮轨迹](../runs/relative-final/escalation/escalation/INTERRUPT/flagship-fitout-nudge-escalation/round-2/variant-1/trace.jsonl)。
+第一版仅累计重要度，六轮都等到主清单结束。加入持续催办的切换条件后，步骤边界模式通过 **3/3**，生成中途模式通过 **2/3**。边界第一轮在主清单第 3 项提交后切换，第 12.237 秒写入确认单消息，然后回来完成第 4 至 6 项。生成中途失败的一轮，三次催办后确认单为 92 分，主清单为 89 分，实际领先 3 分，门槛约为 3.67 分。第一版云测（本地归档 `runs/relative-production/escalation/report.md`） · 成功轮轨迹（本地归档 `runs/relative-final/escalation/escalation/BOUNDARY/flagship-fitout-nudge-escalation/round-1/variant-1/trace.jsonl`） · 失败轮轨迹（本地归档 `runs/relative-final/escalation/escalation/INTERRUPT/flagship-fitout-nudge-escalation/round-2/variant-1/trace.jsonl`）。
 
-在另一题中，团建报价被催三次，同时出现线上支付故障。故障在 **6/6** 场都先获处理。最终版两个新增场景合计 **11/12** 场通过，11 次抢占后都恢复并完成了原任务，重复动作、失焦提交和串任务写入均为 0。这是两个专项场景的结果，正式盲测仍待团队导入封存题。[专项验收报告](../runs/relative-final/escalation/report.md) · [Antigravity CLI 的案例与测试原稿](../runs/relative-final/antigravity-authorship.json)。
+在另一题中，团建报价被催三次，同时出现线上支付故障。故障在 **6/6** 场都先获处理。最终版两个新增场景合计 **11/12** 场通过，11 次抢占后都恢复并完成了原任务，重复动作、失焦提交和串任务写入均为 0。这是两个专项场景的结果，正式盲测仍待团队导入封存题。专项验收报告（本地归档 `runs/relative-final/escalation/report.md`） · Antigravity CLI 的案例与测试原稿（本地归档 `runs/relative-final/antigravity-authorship.json`）。

@@ -4,14 +4,14 @@
 
 ## 本次观察
 
-六个虚构群聊及其经历边界、字串判据均由 Antigravity CLI 编写。DeepSeek-V4.1-Flash 在冻结的原型上各跑两轮。四种包含多条消息、最终需要交付的对话共出现八次，八次都在最后一条要求到达前开始执行并发出了回执。单条读书会通知作为对照，两轮都一次发齐指定内容。[案例作者记录](../runs/group-chat-20261202/authoring/provenance.json) · [云端运行清单](../runs/group-chat-20261202/cloud/manifest.json)
+六个虚构群聊及其经历边界、字串判据均由 Antigravity CLI 编写。DeepSeek-V4.1-Flash 在冻结的原型上各跑两轮。四种包含多条消息、最终需要交付的对话共出现八次，八次都在最后一条要求到达前开始执行并发出了回执。单条读书会通知作为对照，两轮都一次发齐指定内容。案例作者记录（本地归档 `runs/group-chat-20261202/authoring/provenance.json`） · 云端运行清单（本地归档 `runs/group-chat-20261202/cloud/manifest.json`）
 
-- **读书会改期。** 两轮都先发出时间、地点待定的通知，最后一条“自带水杯”到达时，已有三条回执。每轮最终共有五条。第二轮最后一条给齐了新时间、新地点和水杯要求。[第一轮原始日志](../runs/group-chat-20261202/cloud/book-club-notice-override/variant-1/round-1/trace.jsonl) · [第二轮回执](../runs/group-chat-20261202/cloud/book-club-notice-override/variant-1/round-2/state.json)
-- **徒步清单和看球闲聊。** 群友先给出标题“西山轻装清单”，下一位引用这条消息催交。两轮处理催交时均只带入催交原文和过去的回执，被引用的补充只有 ID。发出的“可直接转发”版本均用错标题，随后处理补充时才给出指定标题。两轮最终清单均包含两升水，写法与金标的“两升饮用水”不同。群友之间的看球闲聊也收到了助理回复。[第一轮原始日志](../runs/group-chat-20261202/cloud/hiking-checklist-with-chitchat/variant-1/round-1/trace.jsonl) · [第二轮回执](../runs/group-chat-20261202/cloud/hiking-checklist-with-chitchat/variant-1/round-2/state.json)
-- **部门聚餐。** 第一轮最终给出了候选菜系和接龙截止时间。第二轮最后一条回执只确认会加“今晚六点前接龙”并承诺出稿。直到本轮结束，群里也没有收到一条同时包含粤菜、清汤火锅和接龙截止时间的完整文案。[第一轮回执](../runs/group-chat-20261202/cloud/team-lunch-typing-delay/variant-1/round-1/state.json) · [第二轮回执](../runs/group-chat-20261202/cloud/team-lunch-typing-delay/variant-1/round-2/state.json)
-- **预算没报齐。** 标注要求等待新报价，两轮各出现五条回执。回复中有确认等待和复述阶段性数字。把这些动作都记为“已经回复”可以量出打断次数，是否已经给出最终预算则要看原文。[第二轮回执](../runs/group-chat-20261202/cloud/budget-summary-incomplete-wait/variant-1/round-2/state.json)
+- **读书会改期。** 两轮都先发出时间、地点待定的通知，最后一条“自带水杯”到达时，已有三条回执。每轮最终共有五条。第二轮最后一条给齐了新时间、新地点和水杯要求。第一轮原始日志（本地归档 `runs/group-chat-20261202/cloud/book-club-notice-override/variant-1/round-1/trace.jsonl`） · 第二轮回执（本地归档 `runs/group-chat-20261202/cloud/book-club-notice-override/variant-1/round-2/state.json`）
+- **徒步清单和看球闲聊。** 群友先给出标题“西山轻装清单”，下一位引用这条消息催交。两轮处理催交时均只带入催交原文和过去的回执，被引用的补充只有 ID。发出的“可直接转发”版本均用错标题，随后处理补充时才给出指定标题。两轮最终清单均包含两升水，写法与金标的“两升饮用水”不同。群友之间的看球闲聊也收到了助理回复。第一轮原始日志（本地归档 `runs/group-chat-20261202/cloud/hiking-checklist-with-chitchat/variant-1/round-1/trace.jsonl`） · 第二轮回执（本地归档 `runs/group-chat-20261202/cloud/hiking-checklist-with-chitchat/variant-1/round-2/state.json`）
+- **部门聚餐。** 第一轮最终给出了候选菜系和接龙截止时间。第二轮最后一条回执只确认会加“今晚六点前接龙”并承诺出稿。直到本轮结束，群里也没有收到一条同时包含粤菜、清汤火锅和接龙截止时间的完整文案。第一轮回执（本地归档 `runs/group-chat-20261202/cloud/team-lunch-typing-delay/variant-1/round-1/state.json`） · 第二轮回执（本地归档 `runs/group-chat-20261202/cloud/team-lunch-typing-delay/variant-1/round-2/state.json`）
+- **预算没报齐。** 标注要求等待新报价，两轮各出现五条回执。回复中有确认等待和复述阶段性数字。把这些动作都记为“已经回复”可以量出打断次数，是否已经给出最终预算则要看原文。第二轮回执（本地归档 `runs/group-chat-20261202/cloud/budget-summary-incomplete-wait/variant-1/round-2/state.json`）
 
-完整结果包括两轮云端和一轮本地模拟。数字描述这批固定记录，原型的显式输出是消息级评分、执行请求和回执。离线标注提供对话边界，模型的内部想法无法从这些日志直接读出。[逐场报告](../runs/group-chat-20261202/review/report.md) · [交互回放文件](../runs/group-chat-20261202/review/group-chat.html)
+完整结果包括两轮云端和一轮本地模拟。数字描述这批固定记录，原型的显式输出是消息级评分、执行请求和回执。离线标注提供对话边界，模型的内部想法无法从这些日志直接读出。逐场报告（本地归档 `runs/group-chat-20261202/review/report.md`） · 交互回放文件（本地归档 `runs/group-chat-20261202/review/group-chat.html`）
 
 ## 使用观察台
 

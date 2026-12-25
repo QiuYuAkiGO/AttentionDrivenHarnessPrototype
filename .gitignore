@@ -6,3 +6,4 @@ runs/
 .idea/
 *.iml
 /.ruff_cache/
+*-api-key.txt
